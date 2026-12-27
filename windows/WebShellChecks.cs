@@ -202,6 +202,31 @@ internal static class WebShellChecks
             await Wait("!!document.querySelector('[role=dialog]')","Human decision did not open in React.");
             await Click("[role=dialog] button","Cancel");
         }
+        AndroidRemoteChecks.Run();
+        await Click(".sidebar-tools button","Remote desktop");
+        await Wait("!!document.querySelector('.tab-pane.active .remote-desktop')", "Remote desktop did not open.");
+        int remotePages = host.BrowserPageCount, remoteLinks = host.ExternalNavigations.Count;
+        async Task RejectRemote(string method, object parameters, string reason)
+        {
+            try { await Rpc(method, parameters); }
+            catch (InvalidOperationException error) when (error.Message.Contains(reason, StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException("Station accepted an invalid remote desktop request.");
+        }
+        await RejectRemote("desktop.access", new { workspace = "other-workspace" }, "workspace changed");
+        await RejectRemote("desktop.launch", new { workspace = host.Runtime.ContextKey }, "Unknown remote desktop action");
+        await Click(".tab-pane.active .remote-desktop button", "Open Chrome Remote Desktop");
+        await Wait("!!document.querySelector('.tab-pane.active .remote-desktop [role=status]')", "Remote access did not open.");
+        await Click(".tab-pane.active .remote-desktop button", "Share or enter a code");
+        await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Remote support did not open.");
+        if (host.BrowserPageCount != remotePages || !host.ExternalNavigations.Skip(remoteLinks).Select(u => u.AbsoluteUri)
+            .SequenceEqual(new[] { "https://remotedesktop.google.com/access", "https://remotedesktop.google.com/support" }))
+            throw new InvalidOperationException("Remote desktop must open the official external client.");
+        await Click(".tab-pane.active .remote-desktop button", "Find phone");
+        await Wait("!!document.querySelector('.tab-pane.active .remote-desktop li button')", "The isolated Android fixture was missing.");
+        await RejectRemote("desktop.phone", new { workspace = host.Runtime.ContextKey, id = "fixture-device" }, "selection expired");
+        await Capture("shell-remote-desktop");
+        await Click(".tab-pane.active .remote-desktop li button", "Control phone");
+        await Wait("document.querySelector('.tab-pane.active .remote-desktop [role=status]')?.textContent==='Connection cancelled.'", "Device cancellation was not reflected in Station.");
         await Click(".sidebar-tools button","Infrastructure");
         await Wait("!!document.querySelector('.tab-pane.active progress')","Native telemetry did not render in React.");
         await Wait("document.querySelectorAll('.tab-pane.active [data-infrastructure]').length===2 && !document.querySelector('.sidebar-apps [aria-label=\"Open NEBULA\"]') && !document.querySelector('.sidebar-apps [aria-label=\"Open NUCLEUS\"]')","Infrastructure services were not grouped with hardware.");
@@ -262,7 +287,11 @@ internal static class WebShellChecks
         await Wait("(()=>{const icon=document.querySelector('.station-tab.selected .tab-favicon').getBoundingClientRect(),strip=document.querySelector('.station-tabstrip').getBoundingClientRect();return icon.left>=strip.left && icon.right<=strip.right})()","The selected favicon was outside the visible tab strip.");
         await Capture("shell-tab-favicon");
         int terminalCount = (await Rpc("terminal.list")).GetArrayLength();
+        int desktopHandoffs = host.ExternalNavigations.Count;
+        var request = new { id = "foreign-desktop", method = "desktop.access", @params = new { workspace = host.Runtime.ContextKey } };
+        await host.PageCore(browserId).ExecuteScriptAsync($"chrome.webview.postMessage({JsonSerializer.Serialize(request)})");
         await host.PageCore(browserId).ExecuteScriptAsync("chrome.webview.postMessage({id:'foreign',method:'terminal.create',params:{shell:'cmd'}})"); await Task.Delay(100);
+        if (host.ExternalNavigations.Count != desktopHandoffs) throw new InvalidOperationException("A remote app launched remote desktop.");
         if ((await Rpc("terminal.list")).GetArrayLength() != terminalCount) throw new InvalidOperationException("A remote app accessed the shell bridge.");
         using (var file = File.Create(Path.Combine(output,"shell-browser-content.png"))) await host.PageCore(browserId).CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file).WaitAsync(TimeSpan.FromSeconds(10));
         await host.PageCore(browserId).ExecuteScriptAsync("window.open('about:blank','_blank')");

@@ -1,5 +1,7 @@
 # Remote desktop host and monitor contract
 
+For the current Chrome Remote Desktop and Android controls, see [Remote desktop](REMOTE-DESKTOP.md). This contract covers the separate Parallax monitor viewer.
+
 Status: host-side discovery and shared input geometry; no screen transport, unattended pairing service or input injection is implemented by this document/module. This capability is separate from the coding gateway. It must not inherit a coding token's permissions to control a whole desktop.
 
 ## Product behavior

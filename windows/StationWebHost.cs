@@ -18,6 +18,7 @@ public sealed class StationWebHost : Grid, IDisposable
     private readonly TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly string directory;
     private readonly bool isolated;
+    private readonly AndroidRemote androidRemote;
     internal Func<string,Task<CoreWebView2Environment>>? TestEnvironmentFactory { get; set; }
     internal bool LiveSignInCheck { get; set; }
     internal bool UseSavedBrowserProfileForCheck { get; set; }
@@ -56,6 +57,7 @@ public sealed class StationWebHost : Grid, IDisposable
         isolated = testDirectory is not null;
         directory = testDirectory ?? StationServices.StateDirectory;
         Runtime = runtime ?? new(testDirectory); Runtime.Event += Send;
+        androidRemote = new AndroidRemote(isolated, () => disposed ? null : Runtime.ContextKey);
         UseLayoutRounding=true;SnapsToDevicePixels=true;
         Children.Add(Browser);
         Loaded += async (_, _) =>
@@ -95,6 +97,7 @@ public sealed class StationWebHost : Grid, IDisposable
                 id = message.GetProperty("id").GetString(); string method = message.GetProperty("method").GetString()!; var p = message.GetProperty("params").Clone();
                 object result;
                 if (method == "window.detach") result = await Detach(p);
+                else if (method.StartsWith("desktop.",StringComparison.Ordinal)) result = await RemoteDesktopAction(method,p);
                 else if (method.StartsWith("browser.",StringComparison.Ordinal)) result = await BrowserAction(method,p);
                 else if (method == "clipboard.copy") { Clipboard.SetText(p.GetProperty("text").GetString() ?? ""); result = new { copied = true }; }
                 else if (method == "clipboard.paste") result = new { text = Clipboard.ContainsText() ? Clipboard.GetText() : "" };
@@ -111,7 +114,7 @@ public sealed class StationWebHost : Grid, IDisposable
     {
         var tab = p.GetProperty("tab");
         string type = tab.GetProperty("type").GetString()!;
-        if (type == "home" || !new[] { "apps","connect","project","workstream","terminal","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
+        if (type == "home" || !new[] { "apps","connect","project","workstream","terminal","remote","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
         string workspace = tab.GetProperty("workspace").GetString()!;
         if (workspace != Runtime.ContextKey) throw new InvalidOperationException("Select the tab's organization before moving it.");
         var source = Window.GetWindow(this)!;
@@ -186,6 +189,29 @@ public sealed class StationWebHost : Grid, IDisposable
         if (disposed || Dispatcher.HasShutdownStarted) return;
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(() => Send(message))); return; }
         if (Browser.CoreWebView2 is not null) Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message,json));
+    }
+    private async Task<object> RemoteDesktopAction(string method, JsonElement p)
+    {
+        if (!p.TryGetProperty("workspace", out var scope) || scope.GetString() != Runtime.ContextKey)
+            throw new InvalidOperationException("Your workspace changed. Open Remote desktop again.");
+
+        // Never accept a URL, executable, serial number or command line from the shell.
+        switch (method)
+        {
+            case "desktop.access":
+            case "desktop.support":
+                var target = method == "desktop.access"
+                    ? new Uri("https://remotedesktop.google.com/access")
+                    : new Uri("https://remotedesktop.google.com/support");
+                OpenExternal(target);
+                return new { external = true };
+            case "desktop.phones":
+                return await androidRemote.DiscoverAsync();
+            case "desktop.phone":
+                return await androidRemote.OpenAsync(p.GetProperty("id").GetString() ?? "");
+            default:
+                throw new InvalidOperationException("Unknown remote desktop action.");
+        }
     }
     private async Task<object> BrowserAction(string method,JsonElement p)
     {

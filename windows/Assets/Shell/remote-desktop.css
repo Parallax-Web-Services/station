@@ -1,0 +1,46 @@
+.sidebar-tools > button[aria-current=page] { background: #2d203d; color: #f1eafa; }
+.remote-desktop .remote-connections {
+  container-type: inline-size;
+  max-width: 980px;
+  padding: 0 24px;
+}
+.remote-connections section {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 24px 0;
+}
+.remote-connections section + section { border-top: 1px solid var(--station-line); }
+.remote-connections section > svg { color: #b69ae9; width: 26px; height: 26px; }
+.remote-connections h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.remote-connections p, .remote-desktop > p {
+  margin: 6px 0 0;
+  color: #bdb0ce;
+  font-size: 13px;
+  line-height: 1.6;
+  max-width: 60ch;
+}
+.remote-desktop > p { margin: 16px 0; }
+.remote-desktop > [role=alert] { color: #ffbcad; }
+.remote-connections button:focus-visible { outline: 2px solid #e2ccff; outline-offset: 3px; }
+.remote-connections button:disabled { opacity: .65; cursor: wait; }
+.remote-connections ul { grid-column: 2 / -1; list-style: none; padding: 0; margin: 0; }
+.remote-connections li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: #110e19;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.remote-connections li + li { margin-top: 8px; }
+.remote-connections small { color: #c2acce; margin-left: 8px; }
+@container (max-width: 640px) {
+  .remote-connections section { grid-template-columns: 24px minmax(0,1fr); align-items: start; gap: 12px; }
+  .remote-connections section > button { grid-column: 2; justify-self: start; white-space: normal; }
+  .remote-connections ul { grid-column: 1 / -1; }
+}

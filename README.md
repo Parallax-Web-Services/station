@@ -86,6 +86,10 @@ Station-authored code is [MIT licensed](LICENSE). Included dependencies retain t
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). This is source availability for an actively developed client; no signed stable binary release is promised yet.
 
+## Remote desktop
+
+Open **Remote desktop** in the sidebar to reach a computer through Chrome Remote Desktop, offer one-time support or control an authorized Android phone running Shuttle. See [setup and disconnect instructions](docs/REMOTE-DESKTOP.md).
+
 ## Optional desktop viewing prototype
 
 The separate [Windows desktop view companion](docs/DESKTOP-VIEW-PROTOTYPE.md) provides authenticated, loopback-only selected-monitor JPEG frames. Native two-monitor capture and reconnect were verified. The accepted transport is view-only. A separate disabled-by-default control-lease prototype is documented, with inconsistent native input delivery still unresolved; unattended access and a second host remain unverified.
