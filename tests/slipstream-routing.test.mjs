@@ -237,3 +237,37 @@ test('feedback is per task and model, bounded and cannot change the priority poo
   assert.equal(route('Debug this',{priority:'quality',rank:()=>({id:'gpt-6.2-sol'})}).specialist,model);
   assert.equal(route('Debug this',{rank:()=>{throw new Error('offline')}}).specialist,model);
 });
+test('short continuations use the last exchange without transferring context to the generalist',()=>{
+  const previous={task:'code',model:'gpt-6.3-astra'};
+  const settings={previous,generalist:'claude-opus-5-6',
+    advice:{status:'ok',task:'general',abstained:true,reason:'insufficient'}};
+  for (const text of ['keep iterating','Please carry on.', 'Do that.', 'Same again!',
+    'Try another approach', 'Continue with that.', 'Can you go deeper?', 'Yes, please proceed.',
+    'Keep working on it, please.', 'Go ahead', 'Please do it', 'Please do.', 'Yes, please!', 'Sure, keep going!']) {
+    assert.equal(routerInput({text,previous}),'',text);
+    assert.equal(route(text,settings).specialist,previous.model,text);
+    assert.equal(routerInput({text}),'',text);
+    assert.match(route(text).reason,/No earlier reply/,text);
+    assert.equal(route(text,{...settings,previous:null,advice:{status:'ok',task:'code'}}).specialist,
+      settings.generalist,text);
+    assert.equal(route(text,{...settings,models:enabledModels(links,{anthropic:true})}).action,'report_gap',text);
+    assert.equal(route(text,{...settings,previous:{task:'private',model:'parallax'},
+      taskChoice:'writing',override:'claude-opus-5-6'}).locked,true,text);
+  }
+  assert.equal(route('keep iterating',{...settings,taskChoice:'writing'}).specialist,'claude-sonnet-5-6');
+  assert.equal(route('keep iterating',{...settings,override:'claude-fable-5-2'}).specialist,'claude-fable-5-2');
+  assert.equal(route('keep iterating',{...settings,privateOnly:true}).specialist,'parallax');
+  assert.equal(route('Keep iterating, no cloud',settings).locked,true);
+  assert.equal(route('Keep iterating',{...settings,image:true}).task,'vision');
+  const afterPrivate={...settings,image:true,override:'claude-opus-5-6',
+    previous:{task:'private',model:'parallax'}};
+  for (const text of ['Keep iterating', 'Why?', 'Explain your answer', 'Make it shorter.'])
+    assert.equal(route(text,afterPrivate).locked,true,text);
+  assert.equal(route('Describe the new screenshot',afterPrivate).specialist,afterPrivate.override);
+  for (const text of ['Keep iterating on this poem until it rhymes.', 'Do it for the next product launch.',
+    'Is it safe to proceed?', 'Go deeper into the history of ancient Rome.', 'Continue with that. Write an email.',
+    'Can you explain how to do it?', 'What does "keep iterating" mean?']) {
+    assert.equal(routerInput({text,previous}),text,text);
+    assert.equal(route(text,{...settings,advice:{status:'ok',task:'writing'}}).task,'writing',text);
+  }
+});

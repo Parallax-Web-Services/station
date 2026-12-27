@@ -15,6 +15,8 @@ The public build runs independently with local rules. An internal build may incl
 5. Rank eligible specialists using the task and priority. Relative cost bands use the [OpenAI](https://developers.openai.com/api/docs/models) and [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview) catalogs. When no matching specialist is enabled, use the generalist.
 6. Present the destination. Only Send or Enter submits a request. Missing worker assets or a timeout leave the local rules in control. A provider failure preserves the draft for manual retry.
 
+Short continuations such as “keep iterating” and “try another approach” keep the previous model and its conversation. With no earlier exchange, Auto uses the generalist. A request with a new subject gets a fresh decision. A screenshot normally triggers a new image decision. A direct follow-up to a private-only reply stays private even when it includes a screenshot.
+
 **Use response times** lets Station compare successful Auto exchanges for the same task and model. Station uses at most 24 timings per pair, grouped by attachment presence and approximate input and output sizes. A comparison requires three measurements on each side for the same size group. Median times and typical variation reduce the effect of outliers.
 
 Internal builds with **Use ratings and speed** can also consider task effort and the last eight **Good fit** or **Poor fit** ratings per task and model. Click the active rating again to undo it. A model exclusion or priority limit still applies. Turning the option off clears feedback and timing in this chat. **New chat** clears these observations and the transcript. Tab permissions and deliberate workspace preferences have separate lifetimes.

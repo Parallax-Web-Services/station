@@ -92,12 +92,29 @@ export function classify(text,image) {
   return 'general';
 }
 
+// Only match a complete continuation. A longer request such as "go deeper
+// into medieval history" introduces a subject and needs its own decision.
+const continuations = new Set([
+  'keep iterating', 'keep going', 'keep trying', 'keep working', 'keep working on it',
+  'keep working on this', 'keep working on that', 'carry on', 'continue with that',
+  'continue with it', 'continue with this', 'go ahead', 'go deeper', 'proceed',
+  'do it', 'do that', 'do the rest', 'same again', 'try once more', 'try another approach'
+]);
+
 function contextualTask(text,image,previous) {
   const kind = classify(text,image);
-  if (image || !previous || kind === 'private') return kind;
+  // New images normally need a fresh vision decision. A direct continuation
+  // of an explicitly private turn stays private even with an attachment.
+  if (kind === 'private' || (image && previous?.task !== 'private')) return kind;
   // A direct reference to the previous reply takes precedence over a new
   // task keyword. Another provider would lack that reply's context.
   const request = commandText(text);
+  const phrase = request.replace(/\s+/g,' ').replace(/[.?! ]+$/,'')
+    .replace(/^(?:yes|ok|okay|sure),? (?:please )?/,'').replace(/,? please$/,'');
+  if (continuations.has(phrase) || /^(?:please do|(?:yes|okay|ok|sure),? please)[.?! ]*$/.test(text.trim().toLowerCase()))
+    return 'followup';
+  if (!previous) return kind;
+  if (image && classify(text,false) === 'followup') return 'followup';
   if (/\b(?:your (?:last|previous) (?:reply|response|answer)|(?:your |the )?(?:last|previous) message)\b/.test(request) ||
       /^(?:why did you|make (?:it|that)|(?:shorten|translate|summari[sz]e|expand|rewrite|rephrase|explain|fix|debug) (?:it|that|your (?:reply|response|answer)))\b/.test(request))
     return 'followup';
@@ -107,7 +124,7 @@ function contextualTask(text,image,previous) {
 export function routerInput({text,image,privateOnly,previous,taskChoice}) {
   if (privateOnly || image || textTasks.includes(taskChoice) || !text.trim()) return '';
   const kind = contextualTask(text,image,previous);
-  if (kind === 'private' || (kind === 'followup' && previous)) return '';
+  if (kind === 'private' || kind === 'followup') return '';
   const request = commandText(text);
   if (/^(?:hi|hey|hello|thanks|thank you|good (?:morning|afternoon|evening|night))[\s!.]*$/.test(request)) return '';
   const short = request.length < 96 && request.split(/\s+/,6).length < 6 &&
@@ -143,7 +160,7 @@ export function decide({text,image,models,privateOnly=false,previous,preference=
   if (kind === 'tools') return select(privateModel,'Use private image tools');
   if (follow) return select(previous.model,'Continue with the previous model');
   if (task === 'general') {
-    const reason = !deferred ? 'General chat' : (conflict || advice?.reason === 'mixed') ? 'Multiple tasks' :
+    const reason = !chosen && kind === 'followup' ? 'No earlier reply' : !deferred ? 'General chat' : (conflict || advice?.reason === 'mixed') ? 'Multiple tasks' :
       advice.reason === 'too-long' ? 'Long request' : advice.reason === 'close' ? 'Two close matches' : 'Task unclear';
     return select(generalist || preference.general || privateModel,reason+' · Using your generalist');
   }
