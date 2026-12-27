@@ -18,8 +18,7 @@ import './station.css';
 
 const additionalProducts = brands.map(brand => ({ key: brand.key, name: brand.name, role: brand.role, description: brand.role + '.', accent: brand.accent, icon: '/assets/' + brand.mark.split('/').pop(), href: brand.url, links: [{ id: 'service', label: 'Open ' + brand.name, href: brand.url }] }));
 const products = [...ecosystem.products.map(product => ({ ...product, icon: '/assets/' + product.brand.asset })), ...additionalProducts];
-const launcherIcons = { parallax: '/assets/parallax-mark-small.svg' };
-const ask = { name: 'Ask Parallax', href: 'https://my.parallax.link/station/ask', icon: launcherIcons.parallax };
+const ask = { name: 'Ask Parallax', href: 'https://my.parallax.link/station/ask', icon: '/assets/parallax-mark.svg' };
 function isAskAddress(address) {
   try { const url = new URL(address); return url.origin + url.pathname.replace(/\/$/, '') === ask.href; }
   catch { return false; }
@@ -351,7 +350,7 @@ function App() {
   const onAppSwitcherOpenChange=useCallback(visible=>{call('browser.overlay',{visible}).catch(noop);},[]);
   const AppLink=props=><a {...props} onClick={event=>{event.preventDefault();props.onClick?.(event);openApplication(props.href,resolveProduct(products,props.href)?.name||'Parallax app');}} />;
   const sidebar = <div className="station-sidebar">
-    <div className="station-brand-launcher"><WorkspaceLauncher currentProduct="parallax" currentName="PARALLAX STATION" additionalProducts={availableProducts} assetBase="/assets" assetUrls={launcherIcons} shortcut={false} onOpenChange={onAppSwitcherOpenChange} linkComponent={AppLink} trigger={<><span className="station-brand"><img src="/assets/parallax-mark.svg" alt="" /><span><img src="/assets/parallax-wordmark.png" alt="Parallax" /><small>STATION</small></span></span><Squares2X2Icon className="station-switcher-icon" aria-hidden="true" /></>} /></div>
+    <div className="station-brand-launcher"><WorkspaceLauncher currentProduct="parallax" currentName="PARALLAX STATION" additionalProducts={availableProducts} assetBase="/assets" shortcut={false} onOpenChange={onAppSwitcherOpenChange} linkComponent={AppLink} trigger={<><span className="station-brand"><img src="/assets/parallax-mark.svg" alt="" /><span><img src="/assets/parallax-wordmark.png" alt="Parallax" /><small>STATION</small></span></span><Squares2X2Icon className="station-switcher-icon" aria-hidden="true" /></>} /></div>
     <nav className="primary-nav" aria-label="Station">
       <button className={selected.type === 'home' ? 'current' : ''} onClick={() => selectTab('home')}><StationHomeIcon />Home<span className="shortcut">Ctrl K</span></button>
       <button className={isAskAddress(selected.url) ? 'current' : ''} aria-current={isAskAddress(selected.url) ? 'page' : undefined} disabled={openingAsk} aria-busy={openingAsk} onClick={openAsk}><ChatBubbleOvalLeftEllipsisIcon />{openingAsk ? 'Opening Ask Parallax…' : ask.name}<span className="shortcut">Ctrl J</span></button>
@@ -397,7 +396,7 @@ function App() {
     {notice && <div className="station-notice" role="status"><ExclamationTriangleIcon /><span>{notice}</span><button aria-label="Dismiss notice" onClick={() => setNotice('')}><XMarkIcon /></button></div>}
     <div className="station-content">{tabs.map(tab => <section role="tabpanel" aria-label={tab.title} key={tab.id} className={`tab-pane ${tab.id === active && (tab.workspace === context || tab.workspace === 'global') ? 'active' : ''}`}>
       {tab.type === 'home' && home}
-      {tab.type === 'apps' && <WorkspaceLauncher currentProduct="parallax" presentation="inline" additionalProducts={availableProducts} assetBase="/assets" assetUrls={launcherIcons} shortcut={false} linkComponent={AppLink} />}
+      {tab.type === 'apps' && <WorkspaceLauncher currentProduct="parallax" presentation="inline" additionalProducts={availableProducts} assetBase="/assets" shortcut={false} linkComponent={AppLink} />}
       {tab.type === 'slipstream' && <SlipstreamWorkspace active={tab.id === active} workspace={workspace} connected={auth.connected} openConnect={() => openPage('connect','Connect SLIPSTREAM')} openWorkstream={openWorkstream} run={run} onWorkstreams={setWorkstreams} />}
       {tab.type === 'connect' && <Connect origin={auth.origin} run={run} onConnected={data => { setAuth(data); currentRef.current = data.workspace?.key || 'local'; setProjects({}); setProjectData({}); selectTab('home'); }} />}
       {tab.type === 'project' && <Project data={projectData[`${tab.workspace}:${tab.projectId}`]} selectedTask={tab.task} active={tab.id === active && tab.workspace === context} identity={workspace} run={run} refresh={() => loadProject(workspace, tab.projectId)} onSelectTask={task => setTabs(previous => previous.map(item => item.id === tab.id ? { ...item, task } : item))} openWorkstream={openWorkstream} />}
