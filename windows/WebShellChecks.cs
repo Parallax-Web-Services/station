@@ -256,7 +256,7 @@ internal static class WebShellChecks
         await Wait("document.querySelectorAll('.tab-pane.active [data-infrastructure]').length===2 && !document.querySelector('.sidebar-apps [aria-label=\"Open NEBULA\"]') && !document.querySelector('.sidebar-apps [aria-label=\"Open NUCLEUS\"]')","Infrastructure services were not grouped with hardware.");
         await Capture("shell-machine");
         File.Copy(Path.Combine(AppContext.BaseDirectory,"Assets","Shell","assets","quark-102.png"),Path.Combine(output,"fixture","favicon.png"),true);
-        File.WriteAllText(Path.Combine(output,"fixture","station-test.html"),"<!doctype html><title>Station isolated browser proof</title><link rel=icon type=image/png href=/favicon.png><h1>Separate app surface</h1>");
+        File.WriteAllText(Path.Combine(output,"fixture","station-test.html"),"<!doctype html><title>Station isolated browser proof</title><link rel=icon type=image/png href=/favicon.png><h1>Separate app surface</h1><div style='position:fixed;left:20%;top:20%;height:10%;width:10%;background:#206ac3'></div>");
         int environmentAttempts=0;
         host.TestEnvironmentFactory=profile=>++environmentAttempts==1
             ? Task.FromCanceled<CoreWebView2Environment>(new CancellationToken(true))
@@ -275,22 +275,51 @@ internal static class WebShellChecks
             if(!await StationWebHost.NavigateAndWait(appCore,target,()=>{appCore.Navigate("about:blank");appCore.Navigate(target);},overlapTimeout.Token) || appCore.Source!=target)
                 throw new InvalidOperationException("An obsolete navigation completion canceled the requested app navigation.");
         }
-        await Task.Delay(500);
+        // Navigation completes before WebView2 has necessarily presented the next
+        // frame. Check the test page's blue square on the real composited surface.
+        static bool HasMarker(System.Windows.Media.Imaging.BitmapSource bitmap, int x, int y)
+        {
+            var bgra = new byte[4];
+            bitmap.CopyPixels(new System.Windows.Int32Rect(x, y, 1, 1), bgra, 4, 0);
+            return bgra[0] > 150 && bgra[1] is > 65 and < 145 && bgra[2] < 80 && bgra[3] > 230;
+        }
         var density=System.Windows.Media.VisualTreeHelper.GetDpi(host);
         var composite=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Round(host.ActualWidth*density.DpiScaleX),(int)Math.Round(host.ActualHeight*density.DpiScaleY),96*density.DpiScaleX,96*density.DpiScaleY,System.Windows.Media.PixelFormats.Pbgra32);
-        composite.Render(host);
+        var region = host.PageBounds(browserId);
+        var painting = Stopwatch.StartNew();
+        bool visible = false;
+        while (!visible && painting.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            await Task.Delay(80);
+            region = host.PageBounds(browserId);
+            if (!host.IsPageVisible(browserId) || region.Width < 1 || region.Height < 1) continue;
+            composite.Clear();
+            composite.Render(host);
+            visible = HasMarker(composite, (int)((region.X + region.Width / 4) * density.DpiScaleX),
+                (int)((region.Y + region.Height / 4) * density.DpiScaleY));
+        }
         var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(composite));
         using(var painted=File.Create(Path.Combine(output,"shell-browser-composited.png")))encoder.Save(painted);
-        var region=host.PageBounds(browserId);var pixel=new byte[4];
+        if (!visible) throw new InvalidOperationException("The test page never appeared above the shell.");
+        var pixel = new byte[4];
         var origin=host.PointToScreen(region.TopLeft);
         if(Math.Abs(origin.X-Math.Round(origin.X))>0.01 || Math.Abs(origin.Y-Math.Round(origin.Y))>0.01 || Math.Abs(region.Width*density.DpiScaleX-Math.Round(region.Width*density.DpiScaleX))>0.01 || Math.Abs(region.Height*density.DpiScaleY-Math.Round(region.Height*density.DpiScaleY))>0.01)
             throw new InvalidOperationException("The browser surface requires fractional-pixel image scaling.");
         composite.CopyPixels(new System.Windows.Int32Rect((int)((region.X+region.Width/2)*density.DpiScaleX),(int)((region.Y+region.Height/2)*density.DpiScaleY),1,1),pixel,4,0);
         if(pixel[0]<230 || pixel[1]<230 || pixel[2]<230 || pixel[3]<230)throw new InvalidOperationException("The loaded app pixels were covered by the shell browser surface.");
-        using(var rendered=new MemoryStream())
+        // Exercise the screenshot operation used by Ask Parallax, including its
+        // visibility checks and the data URL passed back through the native bridge.
+        const string png = "data:image/png;base64,";
+        var captured = (await Rpc("browser.capture", new { id = browserId })).GetProperty("image").GetString();
+        if (captured == null || !captured.StartsWith(png, StringComparison.Ordinal))
+            throw new InvalidOperationException("The screenshot was not a PNG data URL.");
+        using(var rendered = new MemoryStream(Convert.FromBase64String(captured[png.Length..])))
         {
-            await host.PageCore(browserId).CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,rendered);rendered.Position=0;
-            var image=System.Windows.Media.Imaging.BitmapDecoder.Create(rendered,System.Windows.Media.Imaging.BitmapCreateOptions.None,System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+            var frame = System.Windows.Media.Imaging.BitmapFrame.Create(rendered,
+                System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            var image = new System.Windows.Media.Imaging.FormatConvertedBitmap(frame, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+            if (!HasMarker(image, image.PixelWidth / 4, image.PixelHeight / 4))
+                throw new InvalidOperationException("The screenshot did not contain the visible page.");
             string pageDensity=await host.PageCore(browserId).ExecuteScriptAsync("({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})");
             File.WriteAllText(Path.Combine(output,"browser-pixel-density.json"),JsonSerializer.Serialize(new { captureWidth=image.PixelWidth,captureHeight=image.PixelHeight,surfaceWidth=region.Width,surfaceHeight=region.Height,dpiX=density.DpiScaleX,dpiY=density.DpiScaleY,pageDensity,
                 frame=host.PageFrameMetrics(browserId) },new JsonSerializerOptions{WriteIndented=true}));
@@ -302,6 +331,12 @@ internal static class WebShellChecks
         await Wait("!!document.querySelector('[role=dialog] .parallax-launcher-search input')","The app switcher did not open above an app surface.");
         for(int i=0;i<100 && host.IsPageVisible(browserId);i++)await Task.Delay(20);
         if(host.IsPageVisible(browserId))throw new InvalidOperationException("The embedded app obscured the shared switcher.");
+        try
+        {
+            await Rpc("browser.capture", new { id = browserId });
+            throw new InvalidOperationException("The screenshot command captured a hidden tab.");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("Select a loaded browser tab")) { }
         await Capture("shell-header-switcher");
         await host.Browser.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent","{\"type\":\"keyDown\",\"key\":\"Escape\",\"code\":\"Escape\",\"windowsVirtualKeyCode\":27}");
         await Wait("!document.querySelector('[role=dialog]')","Escape did not close the shared switcher.");
@@ -387,7 +422,7 @@ internal static class WebShellChecks
         // Preserve the existing independent-process journal acceptance gate.
         var identity = new WorkspaceIdentity("https://station-contract.invalid",41,11,"Test organization A"); var store = new WorkspaceStore(Path.Combine(output,"context-contract"));
         store.State.SelectedWorkspace = identity.Key; var visit = store.Visit(new(identity,"slipstream","workstream",73),"Persistence test workstream"); visit.Pinned = true; visit.SeenEvent = 108; store.Save();
-        File.WriteAllText(Path.Combine(output,"acceptance.json"),JsonSerializer.Serialize(new { kind = "react-station-native-host", nativeWindows = true, webShell = true, runtime = Environment.Version.ToString(), checks = new { helmFrame = true, coreGrid = true, persistentTabs = true, nativePty = true, wslDefault = true, wslToggleAndWindowsProfile = true, powerShellNativeProfile = true, powerShellProcessAndStateSurvivePopout = true, ubuntuProfileArtworkAndTheme = true, commandExecution = true, secretNoEcho = true, ctrlC = true, resize = true, independentSessions = true, workingDirectory = true, cleanup = true, nativeTelemetry = true, remoteBridgeIsolation = true, popupSurfaces = true, terminalPopoutPreservesProcessAndScreen = true, middleClickClosesTab = true, browserPopoutPreservesPageAndIsolation = true, projectAndWorkstreamContract = contractFixture, expandProjectLoadsTasks = contractFixture, legacyProjectTaskRead = contractFixture, startupTlsRecovery = contractFixture, sharedSignInRequiresAdvertisedCapability = true, canceledAppInitializationRecovery = true, overlappingAppNavigationRecovery = true, appPixelsCompositedAboveShell = true, sharedHeaderAppSwitcher = true, appSwitcherRestoresBrowser = true, browserSurfacesPixelAligned = true, perMonitorPixelDensity = true, noBrowserLinkStatusFooter = true, pageFaviconsOnTabs = true, infrastructureServiceGrouping = true, loginsOpenInDefaultBrowser = true, browserPreference = true, browserActivationAndPkce = true, slipstreamUsesExistingConnection = contractFixture, nexusOptIn = contractFixture, unravelAppEntry = true, noStandaloneFiles = true } },new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(output,"acceptance.json"),JsonSerializer.Serialize(new { kind = "react-station-native-host", nativeWindows = true, webShell = true, runtime = Environment.Version.ToString(), checks = new { helmFrame = true, coreGrid = true, persistentTabs = true, nativePty = true, wslDefault = true, wslToggleAndWindowsProfile = true, powerShellNativeProfile = true, powerShellProcessAndStateSurvivePopout = true, ubuntuProfileArtworkAndTheme = true, commandExecution = true, secretNoEcho = true, ctrlC = true, resize = true, independentSessions = true, workingDirectory = true, cleanup = true, nativeTelemetry = true, remoteBridgeIsolation = true, popupSurfaces = true, terminalPopoutPreservesProcessAndScreen = true, middleClickClosesTab = true, browserPopoutPreservesPageAndIsolation = true, projectAndWorkstreamContract = contractFixture, expandProjectLoadsTasks = contractFixture, legacyProjectTaskRead = contractFixture, startupTlsRecovery = contractFixture, sharedSignInRequiresAdvertisedCapability = true, canceledAppInitializationRecovery = true, overlappingAppNavigationRecovery = true, appPixelsCompositedAboveShell = true, visibleTabScreenshot = true, hiddenTabCaptureRejected = true, sharedHeaderAppSwitcher = true, appSwitcherRestoresBrowser = true, browserSurfacesPixelAligned = true, perMonitorPixelDensity = true, noBrowserLinkStatusFooter = true, pageFaviconsOnTabs = true, infrastructureServiceGrouping = true, loginsOpenInDefaultBrowser = true, browserPreference = true, browserActivationAndPkce = true, slipstreamUsesExistingConnection = contractFixture, nexusOptIn = contractFixture, unravelAppEntry = true, noStandaloneFiles = true } },new JsonSerializerOptions { WriteIndented = true }));
         File.WriteAllText(Path.Combine(output,"terminal-powershell.json"),JsonSerializer.Serialize(new { profile = powerShellName, processId = powerShellProcess, sessionId = powerShellSession, nativeProcess = powerShellName == "PowerShell 7" ? "pwsh" : "powershell", history = "SaveNothing", processAndVariablePreservedAfterPopout = true, closedWithTab = true },new JsonSerializerOptions { WriteIndented = true }));
         string failure = Path.Combine(output,"failure.txt"); if (File.Exists(failure)) { Directory.CreateDirectory(Path.Combine(output,"history")); File.Move(failure,Path.Combine(output,"history","failure-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".txt"),true); }
     }
