@@ -12,7 +12,7 @@ public sealed class MainWindow : Window
     internal MainWindow(string? testDirectory,StationRuntime? runtime)
     {
         Title = "PARALLAX STATION";
-        Icon = new BitmapImage(new Uri("pack://application:,,,/Assets/Parallax.png"));
+        Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/Parallax.ico"));
         Width = 1260; Height = 820; MinWidth = 1040; MinHeight = 680;
         UseLayoutRounding = true; SnapsToDevicePixels = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;

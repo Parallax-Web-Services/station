@@ -1,18 +1,34 @@
 {
-  "source": "parallax-orbital.svg",
-  "sha256": "fb6317a9dda1267265ad18147173aa60ee14696a18b5dde3221973de8dbb13a5",
+  "source": "Parallax-Icons.zip",
+  "windowIcon": "Parallax.ico",
   "sizes": [
     16,
     20,
     24,
+    28,
     32,
+    36,
     40,
+    44,
     48,
+    56,
+    60,
     64,
+    72,
+    80,
     96,
     128,
     256
   ],
-  "windowIcon": "Parallax.png",
-  "artworkChanged": false
+  "artwork": {
+    "below32": "Parallax-Icon-Small.svg",
+    "from32": "Parallax-Icon.svg"
+  },
+  "sha256": {
+    "Parallax-Icon.svg": "92c17287e7dfb613f7d93c73733df20ce9fc190b5b5f789fba8794042034f87c",
+    "Parallax-Icon-Small.svg": "1356925e61497f56be3ba7571c57468dcc109e1a91e43aafb038986db2d92e73",
+    "Parallax.ico": "3fc986192b73be98abadc319647dc5fa1a833af5131daeda09cb8d7a19728db4",
+    "Parallax.png": "81773755a809aee2725b1b213f88074398f67549b1df24b8e8bf682bffee2ccc",
+    "Shell/favicon.ico": "d3d52dbd6be6c94125ba87eab05e7e3ae145d66a09db0e08b1a51dacdf2da20e"
+  }
 }

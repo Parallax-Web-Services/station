@@ -105,7 +105,7 @@ The shared Slipstream suite separately tests real controllers/domain services wi
 
 Per-app local PHP application-server packaging is the intended next integration layer; this UI change does not claim those servers are installed. Existing authoritative service contracts remain in use.
 
-Approved Parallax/product artwork is preserved. Windows uses the approved Parallax orbital logo in both the taskbar and window icon, with explicit 16–256 px icon frames and a full-resolution window image. The same orbital mark and wordmark remain inside Station; the business symbol is reserved for organization rows in the navigation tree. Original source artwork and provenance remain packaged.
+Station and the desktop host use the supplied `Assets/Parallax.ico` for their executables and windows. Its 17 frames cover 16–256 px. Below 32 px, the X has more space inside the ring. The shell uses the matching SVGs for large and small icons. Keep both variants when updating the artwork. See `Assets/taskbar-provenance.json` for the source files and hashes.
 
 
 Project expansion now fetches tasks independently of the selected details tab or organization. Restored open folders also load their data. Failed loads show an inline error and Retry rather than an instruction to open the project. Older Slipstream deployments without the project-details endpoint use their authorized project/workstream APIs to expose existing tasks read-only. This compatibility path does not invent subtask links or enable task creation; those operations still require the deployed hierarchy API. The native bridge exposes a separate authorized read operation for tree expansion, while mutations retain active-organization checks.

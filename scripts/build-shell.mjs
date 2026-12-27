@@ -23,6 +23,9 @@ await cp(resolve(workspace,'shared/ecosystem/map.js'),resolve(target,'ecosystem/
 await cp(resolve(workspace,'shared/ecosystem/site.css'),resolve(target,'ecosystem/site.css'));
 await writeFile(resolve(target,'ecosystem/index.html'),`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'"><link rel="stylesheet" href="site.css"><style>html,body{margin:0;background:#11071d;color:#eee;font:13px system-ui}#eco-wrap{min-width:1100px}#eco-tip{box-sizing:border-box}.hidden{display:none}</style></head><body><div id="eco-wrap"><svg id="eco" viewBox="0 0 1500 1245" role="img" aria-label="Parallax ecosystem reference"></svg><div id="eco-tip" class="hidden"></div></div><script src="map.js"></script></body></html>`);
 await mkdir(resolve(target,'assets'),{recursive:true}); await cp(resolve(core,'assets'),resolve(target,'assets'),{recursive:true});
+// Use Station's icon variants in place of the shared brand illustration.
+await cp(resolve(target,'../Parallax-Icon.svg'),resolve(target,'assets/parallax-mark.svg'));
+await cp(resolve(target,'../Parallax-Icon-Small.svg'),resolve(target,'assets/parallax-mark-small.svg'));
 const brands = JSON.parse(await readFile(resolve(target,'../Brands/catalog.json'),'utf8'));
 for(const brand of brands) await cp(resolve(target,'..','..',brand.mark),resolve(target,'assets',brand.mark.split('/').pop()));
 await cp(resolve(target,'../Brands/unravel-provenance.json'),resolve(target,'assets/unravel-provenance.json'));

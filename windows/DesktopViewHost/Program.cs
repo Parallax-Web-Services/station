@@ -58,7 +58,7 @@ internal static class Program
                 int clicks=0;var target=new Button{Content="Input test target",Margin=new Thickness(0,8,0,0),Height=32};target.Click+=(_,_)=>clicks++;
                 if(testMode){panel.Children.Add(input);panel.Children.Add(target);}
                 var stop=new Button{Content="Stop desktop host",Margin=new Thickness(0,18,0,0),Padding=new Thickness(12,8,12,8)};stop.Click+=(_,_)=>desktop.Shutdown();panel.Children.Add(stop);
-                var window=new Window{Title=testMode?"PARALLAX STATION — Isolated input test":"PARALLAX STATION — Desktop host",Width=520,Height=testMode?460:340,Content=panel,WindowState=testMode?WindowState.Normal:WindowState.Minimized,Icon=new BitmapImage(new Uri("pack://application:,,,/Assets/Parallax.png"))};
+                var window=new Window{Title=testMode?"PARALLAX STATION — Isolated input test":"PARALLAX STATION — Desktop host",Width=520,Height=testMode?460:340,Content=panel,WindowState=testMode?WindowState.Normal:WindowState.Minimized,Icon=BitmapFrame.Create(new Uri("pack://application:,,,/Assets/Parallax.ico"))};
                 desktop.MainWindow=window;
                 IntPtr handle=new WindowInteropHelper(window).EnsureHandle();
                 var control=new DesktopControl(config.HostId,testMode?handle:IntPtr.Zero);

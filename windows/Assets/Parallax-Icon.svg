@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="px-title">
+  <title id="px-title">Parallax</title>
+  <defs>
+    <linearGradient id="px-loop" gradientUnits="userSpaceOnUse" x1="332" y1="26" x2="180" y2="486">
+      <stop stop-color="#9227F6"/>
+      <stop offset=".23" stop-color="#BC1AF3"/>
+      <stop offset=".406" stop-color="#FF134F"/>
+      <stop offset=".72" stop-color="#FF4732"/>
+      <stop offset="1" stop-color="#FFB800"/>
+    </linearGradient>
+    <linearGradient id="px-rise" gradientUnits="userSpaceOnUse" x1="161" y1="345" x2="350" y2="165">
+      <stop stop-color="#009C14"/>
+      <stop offset="1" stop-color="#62CF00"/>
+    </linearGradient>
+    <linearGradient id="px-fall" gradientUnits="userSpaceOnUse" x1="116" y1="106" x2="340" y2="368">
+      <stop stop-color="#B7F500"/>
+      <stop offset="1" stop-color="#77DB00"/>
+    </linearGradient>
+  </defs>
+  <circle cx="256" cy="256" r="220" stroke="url(#px-loop)" stroke-width="56" fill="none"/>
+  <path d="M156 342 C233 363 275 150 352 171" stroke="url(#px-rise)" stroke-width="59" stroke-linecap="round" fill="none"/>
+  <path d="M64 256 C64 192 94 148 136 148 C144.32 148 151.08 150.29 159.19 155.85 L167 117 102 107 48 144 40 249Z" fill="url(#px-loop)"/>
+  <path d="M26.8779 161.0945 C47.21 112 90 88 136 88 C157.36 88 177.1 95.39 193.11 106.36 C213.69 120.46 229.12 139.81 242.67 160.51 C269.76 201.92 290.17 250.73 310.11 281.91 C319.53 296.63 328.82 306.78 334.86 310.69 C340.18 314.13 341.18 314.36 346.33 313 A30 30 0 0 1 361.67 371 C340.72 376.54 318.41 371.52 302.25 361.05 C283.93 349.19 271.22 332.45 259.57 314.24 C234.9 275.68 214.9 227.66 192.46 193.36 C181.24 176.22 169.61 163 159.19 155.85 C124.32 131.95 68 95 26.8779 161.0945Z" fill="url(#px-fall)"/>
+</svg>

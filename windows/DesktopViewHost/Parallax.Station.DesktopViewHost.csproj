@@ -11,6 +11,6 @@
     <ApplicationIcon>..\Assets\Parallax.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="..\Assets\Parallax.png"><Link>Assets\Parallax.png</Link></Resource>
+    <Resource Include="..\Assets\Parallax.ico"><Link>Assets\Parallax.ico</Link></Resource>
   </ItemGroup>
 </Project>
