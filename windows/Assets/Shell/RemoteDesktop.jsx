@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowUpRightIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, LifebuoyIcon, WindowIcon } from '@heroicons/react/20/solid';
 import { call } from './bridge';
 import './remote-desktop.css';
@@ -11,6 +11,16 @@ export default function RemoteDesktop({ workspace }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const [station, setStation] = useState(null);
+  useEffect(() => {
+    let active = true;
+    call('desktop.client', { workspace }).then(
+      result => { if (active) setStation(result.station); },
+      () => { if (active) setError('Could not find a browser for remote desktop.'); },
+    );
+    return () => { active = false; };
+  }, [workspace]);
+
   async function open(action, id) {
     if (busy) return;
     setBusy(action);
@@ -18,6 +28,10 @@ export default function RemoteDesktop({ workspace }) {
     setMessage('');
     if (action === 'phones') setDevices(null);
     try {
+      if (action === 'access' || action === 'support') {
+        await call('desktop.' + action, { workspace, station });
+        return;
+      }
       const result = await call('desktop.' + action, id ? { workspace, id } : { workspace });
       if (action === 'phones') {
         setDevices(result.devices);
@@ -25,8 +39,6 @@ export default function RemoteDesktop({ workspace }) {
       } else if (action === 'phone') {
         setDevices(null);
         setMessage(result.opened ? 'Close the scrcpy window to disconnect.' : 'Connection cancelled.');
-      } else {
-        setMessage('Continue in your browser. End the session there when you’re done.');
       }
     } catch (failure) {
       if (action === 'phone') setDevices(null);
@@ -42,16 +54,20 @@ export default function RemoteDesktop({ workspace }) {
       <section>
         <ComputerDesktopIcon aria-hidden="true" />
         <div><h2>Your computers</h2>
-          <p>Control another computer or set up this one for access from Shuttle or another Station.</p>
+          <p>Use Chrome Remote Desktop to reach another computer or set up this one for Shuttle.</p>
         </div>
-        <button className="station-button" disabled={!!busy} onClick={() => open('access')}>Open Chrome Remote Desktop <ArrowUpRightIcon /></button>
+        <button className="station-button" disabled={!!busy || station === null} onClick={() => open('access')}>
+          {station === false ? <>Open in default browser <ArrowUpRightIcon /></> : 'View computers'}
+        </button>
       </section>
       <section>
         <LifebuoyIcon aria-hidden="true" />
         <div><h2>One-time support</h2>
           <p>Help someone with their computer or share yours. Whoever shares grants full control and can stop at any time.</p>
         </div>
-        <button className="station-button quiet" disabled={!!busy} onClick={() => open('support')}>Share or enter a code <ArrowUpRightIcon /></button>
+        <button className="station-button quiet" disabled={!!busy || station === null} onClick={() => open('support')}>
+          {station === false ? <>Support in default browser <ArrowUpRightIcon /></> : 'Share or enter a code'}
+        </button>
       </section>
       <section>
         <DevicePhoneMobileIcon aria-hidden="true" />

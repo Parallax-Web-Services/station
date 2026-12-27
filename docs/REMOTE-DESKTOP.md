@@ -2,14 +2,20 @@
 
 ## Control a computer from Station or Shuttle
 
-1. On the Windows computer you want to reach, open **Remote desktop → Open Chrome Remote Desktop** in Station. For first-time setup, open [the access page](https://remotedesktop.google.com/access) in Chrome, sign in, install the host when prompted and choose a name and PIN. Keep the computer awake and online.
-2. On another computer, choose the same action in Station. On a phone, use **More → Desktops → Open Chrome Remote Desktop** in Shuttle.
-3. In Chrome Remote Desktop, sign in with the same Google account, select the computer and enter its PIN. You can control the whole desktop, including Station.
-4. Disconnect in Chrome Remote Desktop when you finish. To revoke access, disable the computer on the access page.
+1. On the computer you want to reach, open [Chrome Remote Desktop](https://remotedesktop.google.com/access). For first-time setup, follow Google's instructions in Chrome. Install the host when prompted and choose a name and PIN. Keep the computer awake and online.
+2. In the native Parallax Chromium browser, choose **Remote desktop → Your computers** in the main menu. In the Windows workspace, choose **Remote desktop → View computers**. If this build lacks the full browser, the button reads **Open in default browser**. In Shuttle, choose **More → Desktops → Open Chrome Remote Desktop**.
+3. Sign in with the same Google account, select the computer and enter its PIN. You can control the whole computer, including Station.
+4. Disconnect in the session tab when you finish. To revoke access, disable the computer on the access page.
 
-For a single support session, choose **Remote desktop → Share or enter a code** in Station. The person sharing generates a one-time code and approves the person connecting. Only share with someone you trust. Choose **Stop sharing** to end access.
+For a single support session, choose **Remote desktop → One-time support** in the native browser. In the Windows workspace choose **Share or enter a code** or **Support in default browser**. The person sharing generates a one-time code and approves the person connecting. Only share with someone you trust. Choose **Stop sharing** to end access.
 
-Station opens your default browser. Shuttle opens the Android client or a browser. Google handles sign-in, codes, PINs and the remote session. Closing the Station tab leaves the external session open. The [view-only companion](DESKTOP-VIEW-PROTOTYPE.md) and its monitor tokens are independent.
+## Where the session runs
+
+The [Shchytok browser](https://github.com/Parallax-Web-Services/shchytok/tree/codex/parallax-chromium) opens a normal tab in the current window. The site handles sign-in, PINs and support codes. The [view-only companion](DESKTOP-VIEW-PROTOTYPE.md) uses separate monitor tokens.
+
+The Windows workspace currently uses WebView2. [Google blocks sign-in in WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-features#google-authentication). When the Windows package includes the full Parallax Chromium browser, Station opens a tab there using a separate browser profile for each workspace. Closing the workspace view leaves the session tab open. Without that package, only an explicitly labeled action opens the default browser.
+
+Packagers should ship the trusted browser distribution with `Browser\chrome.exe` alongside `Parallax.Station.exe`. Check the signed package before installation. Station checks the browser's Parallax product and company names to detect packaging mistakes. It never searches PATH or copies WebView2 cookies. The standard WPF build does not include a Windows Chromium distribution.
 
 ## Control Shuttle on Android from Station
 

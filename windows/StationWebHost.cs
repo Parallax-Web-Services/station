@@ -53,6 +53,9 @@ public sealed class StationWebHost : Grid, IDisposable
     private RemoteView? activePage;
     private bool disposed, fullScreen, overlayVisible;
     internal List<Uri> ExternalNavigations { get; } = new();
+    internal bool TestBrowserInstalled { get; set; }
+    internal List<ProcessStartInfo> TestBrowserLaunches { get; } = new();
+    private bool HasStationBrowser => isolated ? TestBrowserInstalled : StationBrowser.Installed();
     private WindowState previousWindowState;
     public StationWebHost(string? testDirectory,StationRuntime? runtime = null)
     {
@@ -264,13 +267,29 @@ public sealed class StationWebHost : Grid, IDisposable
         // Never accept a URL, executable, serial number or command line from the shell.
         switch (method)
         {
+            case "desktop.client":
+                return new { station = HasStationBrowser };
             case "desktop.access":
             case "desktop.support":
                 var target = method == "desktop.access"
                     ? new Uri("https://remotedesktop.google.com/access")
                     : new Uri("https://remotedesktop.google.com/support");
-                OpenExternal(target);
-                return new { external = true };
+                // Never change the browser behind the action the user chose.
+                bool station = HasStationBrowser;
+                if (!p.TryGetProperty("station", out var client) || client.GetBoolean() != station)
+                    throw new InvalidOperationException("The browser changed. Reopen Remote desktop to choose again.");
+                if (station)
+                {
+                    var launch = StationBrowser.RemoteDesktop(directory, Runtime.ContextKey, target);
+                    if (isolated) TestBrowserLaunches.Add(launch);
+                    else
+                    {
+                        using var process = Process.Start(launch)
+                            ?? throw new InvalidOperationException("The Station browser could not start.");
+                    }
+                }
+                else OpenExternal(target);
+                return new { station };
             case "desktop.phones":
                 return await androidRemote.DiscoverAsync();
             case "desktop.phone":
