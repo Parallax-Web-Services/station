@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
-import { ChevronRightIcon, FolderIcon, BuildingOffice2Icon, Squares2X2Icon, CommandLineIcon, ComputerDesktopIcon, Cog6ToothIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon, ArrowPathIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon, CheckIcon, PlayIcon, MapPinIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/20/solid';
+import { CameraIcon, ChatBubbleOvalLeftEllipsisIcon, ChevronRightIcon, FolderIcon, BuildingOffice2Icon, Squares2X2Icon, CommandLineIcon, ComputerDesktopIcon, Cog6ToothIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon, ArrowPathIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon, CheckIcon, PlayIcon, MapPinIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/20/solid';
 import { AppShell } from '@parallax/helm/AppShell';
 import { WorkspaceLauncher } from '@parallax/core/react';
 import '@parallax/core/styles.css';
@@ -10,16 +10,27 @@ import ecosystem from '@parallax/core/catalog';
 import { resolveProduct } from './app-identity.mjs';
 import RemoteDesktop, { RemoteDesktopIcon } from './RemoteDesktop';
 import BrowserControls from './BrowserControls';
+import ProviderChat, { ProviderKeys, cloudComposer, confirmLeaveChat } from './ProviderChat';
 import SlipstreamWorkspace from './SlipstreamWorkspace';
 import { call, subscribe } from './bridge';
 import './station.css';
 
 const additionalProducts = brands.map(brand => ({ key: brand.key, name: brand.name, role: brand.role, description: brand.role + '.', accent: brand.accent, icon: '/assets/' + brand.mark.split('/').pop(), href: brand.url, links: [{ id: 'service', label: 'Open ' + brand.name, href: brand.url }] }));
 const products = [...ecosystem.products.map(product => ({ ...product, icon: '/assets/' + product.brand.asset })), ...additionalProducts];
+const ask = { name: 'Ask Parallax', href: 'https://my.parallax.link/station/ask', icon: '/assets/parallax-mark.svg' };
+function isAskAddress(address) {
+  try { const url = new URL(address); return url.origin + url.pathname.replace(/\/$/, '') === ask.href; }
+  catch { return false; }
+}
+function tabProduct(tab) {
+  if (tab.type === 'browser') return isAskAddress(tab.url) ? ask : resolveProduct(products,tab.url);
+  if (['project','workstream','connect','slipstream'].includes(tab.type)) return products.find(product => product.key === 'slipstream');
+  return null;
+}
 const infrastructureKeys=new Set(['nebula','nucleus']);
 const infrastructureProducts=additionalProducts.filter(product=>infrastructureKeys.has(product.key));
 const appNames=value=>String(value||'').replace(/\bnucleus\b\.?|\b(?:continuum|slipstream|plexus|positronic|quark|pulsar|nebula|nexus|unravel)\b/gi,name=>name.replace(/\.$/,'').toUpperCase());
-const tabTitle=tab=>tab.type==='browser'?appNames(tab.title):tab.title;
+const tabTitle=tab=>tab.type==='browser'?(isAskAddress(tab.url)?ask.name:appNames(tab.title)):tab.title;
 // DS9-inspired plan view: habitat ring, central core and three docking pylons.
 function StationHomeIcon(props) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
@@ -32,14 +43,14 @@ function StationHomeIcon(props) {
   </svg>;
 }
 function AppIdentity({ tab }) {
-  const product = tab.type === 'browser' ? resolveProduct(products, tab.url) : ['project', 'workstream', 'connect', 'slipstream'].includes(tab.type) ? products.find(product => product.key === 'slipstream') : null;
+  const product = tabProduct(tab);
   const local = { home: ['STATION', StationHomeIcon], apps: ['Apps', Squares2X2Icon], terminal: ['Terminal', CommandLineIcon], remote: ['Remote desktop', RemoteDesktopIcon], machine: ['Infrastructure', ComputerDesktopIcon], settings: ['Settings', Cog6ToothIcon] };
   const [name, Component] = local[tab.type] || ['Browser', ArrowTopRightOnSquareIcon];
   return <span className="active-app-identity" aria-label="Active application">{product ? <img src={product.icon} alt="" /> : <Component aria-hidden="true" />}<strong>{product?.name || name}</strong></span>;
 }
 function TabIcon({tab}) {
   const [unavailable,setUnavailable]=useState(new Set());
-  const product=tab.type==='browser'?resolveProduct(products,tab.url):['project','workstream','connect','slipstream'].includes(tab.type)?products.find(product=>product.key==='slipstream'):null;
+  const product=tabProduct(tab);
   const favicon=tab.type==='browser'&&typeof tab.favicon==='string'&&tab.favicon.startsWith('data:image/png;base64,')?tab.favicon:null;
   const image=[favicon,product?.icon].find(source=>source&&!unavailable.has(source));
   if(image)return <img className="tab-favicon" src={image} alt="" onError={()=>setUnavailable(previous=>new Set([...previous,image]))} />;
@@ -69,6 +80,7 @@ function App() {
   const [sidebarWidth, setSidebarWidth] = useState(() => Math.max(220,Math.min(560,Number(localStorage.getItem('station.sidebar.width')) || 272)));
   const [auth, setAuth] = useState(emptyAuth), [notice, setNotice] = useState(''), [booting, setBooting] = useState(true);
   const [tabs, setTabs] = useState([{ id: 'home', type: 'home', title: 'Home', workspace: 'global' }]), [active, setActive] = useState('home');
+  const activeTab = useRef(active); activeTab.current = active;
   const [projects, setProjects] = useState({}), [projectData, setProjectData] = useState({}), [expanded, setExpanded] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('station.expanded') || '[]')); } catch { return new Set(); } });
   const [projectLoads, setProjectLoads] = useState({});
   const projectRequests = useRef(new Map());
@@ -83,32 +95,95 @@ function App() {
   const selected = tabs.find(tab => tab.id === active) || tabs[0];
   const run = async action => { try { return await action(); } catch (error) { setNotice(appNames(error.message)); if (error.authenticationRequired) { setAuth(emptyAuth); setActive('home'); call('browser.hide').catch(noop); } return null; } };
   const scoped = (method, params = {}, identity = workspace) => call(method, { ...params, workspace: identity?.key });
-  const selectTab = id => { call('browser.hide').catch(noop); setActive(id); window.dispatchEvent(new Event('station:navigate')); };
+  const selectTab = id => {
+    if (activeTab.current === id) return;
+    activeTab.current = id; call('browser.hide').catch(noop); setActive(id); window.dispatchEvent(new Event('station:navigate'));
+  };
   const openTab = tab => { setTabs(previous => previous.some(item => item.id === tab.id) ? previous : [...previous, tab]); selectTab(tab.id); };
   const openPage = (type, title) => openTab({ id: `${context}:${type}`, type, title, workspace: context });
   const closeTab = tab => {
-    if (tab.type === 'home') return;
+    if (tab.type === 'home' || !confirmLeaveChat(tab.browserId)) return;
     if (tab.type === 'browser') call('browser.close', { id: tab.browserId }).catch(noop);
     if (tab.type === 'terminal') for (const session of terminalInstances.values()) if (session.workspace === tab.workspace) call('terminal.close', { id: session.id }).catch(noop);
     const index=tabs.findIndex(item=>item.id===tab.id);
     setTabs(previous => previous.filter(item => item.id !== tab.id)); if (active === tab.id) selectTab(tabs[index-1]?.id || tabs[index+1]?.id || 'home');
   };
   const openBrowser = async (url, title = 'Browser', options = {}) => run(async () => {
-    const existing = tabs.find(tab => tab.type === 'browser' && tab.url === url && tab.workspace === context);
+    const openingAsk = isAskAddress(url);
+    const existing = tabs.find(tab => tab.type === 'browser' && tab.workspace === context && (tab.url === url || (openingAsk && tab.stationAsk)));
     if (existing) {
       selectTab(existing.id);
-      if(existing.error || existing.authenticationRequired) await call('browser.navigate',{id:existing.browserId,url});
-      return;
+      if(!cloudComposer(existing.browserId) && (existing.error || existing.authenticationRequired || (openingAsk && !isAskAddress(existing.url)))) await call('browser.navigate',{id:existing.browserId,url});
+      return existing;
     }
-    const result = await call('browser.open', { url, forceInside: options.forceInside === true }); if (result.external) return; openTab({ id: `browser:${result.id}`, browserId: result.id, type: 'browser', workspace: context, title, url, favicon:result.favicon, authenticationRequired: result.authenticationRequired });
+    const result = await call('browser.open', { url, workspace: context, forceInside: openingAsk || options.forceInside === true });
+    if (result.external) return;
+    const tab = { id: `browser:${result.id}`, browserId: result.id, type: 'browser', workspace: result.workspace, title: openingAsk ? ask.name : title, url:result.url, stationAsk:openingAsk, favicon:result.favicon, authenticationRequired:result.authenticationRequired };
+    if (currentRef.current === tab.workspace) openTab(tab);
+    else setTabs(previous => [...previous,tab]);
+    return tab;
   });
   const openApplication = async (url,title) => {
-    if(openingRequests.current.has(url))return;
+    const request = isAskAddress(url) ? context + ':ask' : url;
+    if(openingRequests.current.has(request))return;
     try { const uri=new URL(url);if((uri.origin===auth.origin||uri.origin==='https://slipstream.codes')&&['/','/dashboard'].includes(uri.pathname)){openPage('slipstream','SLIPSTREAM');return;} } catch {}
-    openingRequests.current.add(url);setOpeningApps(new Set(openingRequests.current));
-    try{await openBrowser(url,title);}finally{openingRequests.current.delete(url);setOpeningApps(new Set(openingRequests.current));}
+    openingRequests.current.add(request);setOpeningApps(new Set(openingRequests.current));
+    try{return await openBrowser(url,title);}finally{openingRequests.current.delete(request);setOpeningApps(new Set(openingRequests.current));}
   };
+  const askDrafts = useRef(new Map());
+  window.station.takeAskDraft = ticket => {
+    const payload = askDrafts.current.get(ticket);
+    askDrafts.current.delete(ticket);
+    return payload?.context === currentRef.current ? payload.draft : null;
+  };
+  const composeAsk = (text = '', image = '') => run(async () => {
+    if (currentRef.current !== context) return;
+    const tab = await openApplication(ask.href,ask.name);
+    if (!tab || tab.workspace !== currentRef.current) return;
+    const local = cloudComposer(tab.browserId);
+    if (local) {
+      await local(text,image);
+      if (text) setQuery(value => value.trim() === text ? '' : value);
+      return;
+    }
+    const ticket = crypto.randomUUID();
+    askDrafts.current.set(ticket,{context,draft:[text,image]});
+    try {
+      await call('browser.askDraft',{id:tab.browserId,ticket});
+      if (text) setQuery(value => value.trim() === text ? '' : value);
+    } finally { askDrafts.current.delete(ticket); }
+  });
+  const openAsk = () => composeAsk();
+  window.station.openAsk = openAsk;
+  const pasteHomeImage = event => {
+    if (activeTab.current !== 'home' || event.defaultPrevented || !event.clipboardData ||
+        (event.target !== searchRef.current && event.target.closest('input,textarea,[contenteditable],[role=dialog]'))) return;
+    const clipboard = event.clipboardData;
+    const files = clipboard.files.length ? [...clipboard.files] :
+      [...clipboard.items].filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    event.preventDefault();
+    if (files.length !== 1 || !['image/png','image/jpeg','image/webp'].includes(files[0].type) || files[0].size > 32*1024*1024) {
+      setNotice('Paste one PNG, JPEG or WebP image up to 32 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => { if (activeTab.current === 'home') composeAsk(query.trim(),reader.result); };
+    reader.onerror = () => setNotice('Could not read the screenshot. Try pasting it again.');
+    reader.readAsDataURL(files[0]);
+  };
+  useEffect(() => {
+    if (active !== 'home') return;
+    document.addEventListener('paste',pasteHomeImage);
+    return () => document.removeEventListener('paste',pasteHomeImage);
+  },[active,context,query,tabs]);
+  const captureForAsk = tab => run(async () => {
+    const { image } = await call('browser.capture',{id:tab.browserId});
+    if (activeTab.current === tab.id) await composeAsk('',image);
+  });
+  const openingAsk = openingApps.has(context + ':ask');
   const detachTab = tab => run(async () => {
+    if (!confirmLeaveChat(tab.browserId)) return;
     const result = await call('window.detach', { tab });
     if (result.moved) { setTabs(previous => previous.filter(item => item.id !== tab.id)); selectTab('home'); }
   });
@@ -211,6 +286,7 @@ function App() {
     run(async () => { const result = await call('bootstrap'); setAuth(result); currentRef.current = result.workspace?.key || 'local'; }).finally(() => setBooting(false));
     window.chrome.webview.postMessage({ type: 'ready' });
     const listener = event => {
+      if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'j') { event.preventDefault(); window.station.openAsk(); }
       if (event.ctrlKey && event.key.toLowerCase() === 'k') { event.preventDefault(); selectTab('home'); requestAnimationFrame(() => searchRef.current?.focus()); }
       if (event.ctrlKey && (event.key === 'Tab' || event.key === 'PageUp' || event.key === 'PageDown')) { event.preventDefault(); window.station.cycleTabs(event.shiftKey || event.key === 'PageUp' ? -1 : 1); }
       if (event.altKey && /^[1-9]$/.test(event.key)) { event.preventDefault(); window.station.selectNumberedTab(Number(event.key)); }
@@ -225,6 +301,9 @@ function App() {
   }, [workspace?.key, auth.organizations]);
   useEffect(() => subscribe(event => {
     if (event.type === 'notice') setNotice(appNames(event.message));
+    if (event.type === 'ask.connect' && event.workspace === currentRef.current) {
+      openTab({ id: `${event.workspace}:connect`, type:'connect', title:'Connect SLIPSTREAM', workspace:event.workspace });
+    }
     if (event.type === 'navigation.changed') call('navigation.get').then(navigation => setAuth(previous => ({ ...previous, navigation }))).catch(noop);
     if (event.type === 'browser.state') setTabs(previous => previous.map(tab => tab.browserId === event.id ? { ...tab, ...Object.fromEntries(Object.entries(event).filter(([key]) => !['id', 'type', 'workspace'].includes(key))) } : tab));
     if (event.type === 'browser.opened') { const tab = { ...event, id: `browser:${event.id}`, browserId: event.id, type: 'browser' }; openTab(tab); }
@@ -242,7 +321,11 @@ function App() {
   const AppLink=props=><a {...props} onClick={event=>{event.preventDefault();props.onClick?.(event);openApplication(props.href,resolveProduct(products,props.href)?.name||'Parallax app');}} />;
   const sidebar = <div className="station-sidebar">
     <div className="station-brand-launcher"><WorkspaceLauncher currentProduct="parallax" currentName="PARALLAX STATION" additionalProducts={availableProducts} assetBase="/assets" shortcut={false} onOpenChange={onAppSwitcherOpenChange} linkComponent={AppLink} trigger={<><span className="station-brand"><img src="/assets/parallax-mark.svg" alt="" /><span><img src="/assets/parallax-wordmark.png" alt="Parallax" /><small>STATION</small></span></span><Squares2X2Icon className="station-switcher-icon" aria-hidden="true" /></>} /></div>
-    <nav className="primary-nav" aria-label="Station"><button className={selected.type === 'home' ? 'current' : ''} onClick={() => selectTab('home')}><StationHomeIcon />Home<span className="shortcut">Ctrl K</span></button><button className={selected.type === 'apps' ? 'current' : ''} onClick={() => openPage('apps', 'Apps')}><Squares2X2Icon />Apps</button></nav>
+    <nav className="primary-nav" aria-label="Station">
+      <button className={selected.type === 'home' ? 'current' : ''} onClick={() => selectTab('home')}><StationHomeIcon />Home<span className="shortcut">Ctrl K</span></button>
+      <button className={isAskAddress(selected.url) ? 'current' : ''} aria-current={isAskAddress(selected.url) ? 'page' : undefined} disabled={openingAsk} aria-busy={openingAsk} onClick={openAsk}><ChatBubbleOvalLeftEllipsisIcon />{openingAsk ? 'Opening Ask Parallax…' : ask.name}<span className="shortcut">Ctrl J</span></button>
+      <button className={selected.type === 'apps' ? 'current' : ''} onClick={() => openPage('apps', 'Apps')}><Squares2X2Icon />Apps</button>
+    </nav>
     <div className="sidebar-section"><span>PROJECTS</span><button aria-label="Refresh projects" onClick={() => run(() => Promise.all(auth.organizations.map(loadProjects)))}><ArrowPathIcon /></button></div>
     <div className="project-tree" aria-label="Organizations and projects">
       {auth.organizations.map(identity => <div className="organization" key={identity.key}>
@@ -262,8 +345,8 @@ function App() {
     <div role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={220} aria-valuemax={Math.min(560,window.innerWidth-480)} aria-valuenow={sidebarWidth} tabIndex={0} className="sidebar-resize-handle" onDoubleClick={() => setSidebarWidth(272)} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setSidebarWidth(width => Math.max(220,Math.min(560,window.innerWidth-480,width+(event.key === 'ArrowRight' ? 16 : -16)))); } }} onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); event.currentTarget.dataset.dragging='true'; }} onPointerMove={event => { if(event.currentTarget.dataset.dragging==='true') setSidebarWidth(Math.max(220,Math.min(560,window.innerWidth-480,event.clientX))); }} onPointerUp={event => { delete event.currentTarget.dataset.dragging; event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={event => { delete event.currentTarget.dataset.dragging; }} />
     <div className="sidebar-account"><span className="account-avatar">{auth.user?.initials || 'P'}</span><span><strong>{auth.user?.name || 'Your workspace'}</strong><small>{auth.connectionIssue ? 'Offline · saved connection' : auth.connected ? workspace?.name || 'Choose an organization' : 'Connect to get started'}</small></span><i className={auth.connected ? 'online' : ''} /></div>
   </div>;
-  const navigateCommand = event => { if (event.key !== 'Enter') return; const input = query.trim(); if (input.startsWith('https://')) { openBrowser(input,'Browser',{forceInside:true}); } else if (input === '/terminal') openPage('terminal', 'Terminal'); else if (input === '/remote') openPage('remote', 'Remote desktop'); else if ((input === '/machine' || input === '/infrastructure')) openPage('machine', 'Infrastructure'); else if (input === '/connect') openPage('connect', 'Connect SLIPSTREAM'); else if (input.startsWith('/workstream ') && /^\d+$/.test(input.slice(12))) openWorkstream(Number(input.slice(12))); };
-  const home = <div className={`station-page home-page${auth.connected ? ' returning-home' : ''}`}><div className="home-intro"><img className="home-orbital" src="/assets/parallax-mark.svg" alt="" /><span className="eyebrow">{workspace?.name || 'PARALLAX STATION'}</span><h1>What needs to move forward?</h1><p>One workspace for your people, projects, and continuous work.</p></div><div className="command-input"><MagnifyingGlassIcon /><input ref={searchRef} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={navigateCommand} placeholder="Find work, open a project, or enter a command…" aria-label="Workspace search and commands" /><kbd>↵</kbd></div><div className="command-hints"><button onClick={() => openPage('terminal', 'Terminal')}><CommandLineIcon />Open terminal</button><button onClick={() => openPage('apps', 'Apps')}><Squares2X2Icon />Explore apps</button><button onClick={() => openBrowser('https://continuum.ceo/parallax-meetings/', 'Parallax meetings', { forceInside: true })}>Open meetings</button></div>
+  const navigateCommand = event => { if (event.key !== 'Enter' || event.nativeEvent.isComposing) return; event.preventDefault(); const input = query.trim(); if (input.startsWith('https://')) { openBrowser(input,'Browser',{forceInside:true}); } else if (input === '/ask') openAsk(); else if (input === '/terminal') openPage('terminal', 'Terminal'); else if (input === '/remote') openPage('remote', 'Remote desktop'); else if ((input === '/machine' || input === '/infrastructure')) openPage('machine', 'Infrastructure'); else if (input === '/connect') openPage('connect', 'Connect SLIPSTREAM'); else if (input.startsWith('/workstream ') && /^\d+$/.test(input.slice(12))) openWorkstream(Number(input.slice(12))); else if (input && !input.startsWith('/')) composeAsk(input); };
+  const home = <div className={`station-page home-page${auth.connected ? ' returning-home' : ''}`}><div className="home-intro"><img className="home-orbital" src="/assets/parallax-mark.svg" alt="" /><span className="eyebrow">{workspace?.name || 'PARALLAX STATION'}</span><h1>What needs to move forward?</h1><p>One workspace for your people, projects, and continuous work.</p></div><div className="command-input"><MagnifyingGlassIcon /><input ref={searchRef} maxLength={6000} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={navigateCommand} placeholder="Ask Parallax, paste a screenshot, or find work…" aria-label="Workspace search and commands" /><kbd>↵</kbd></div><div className="command-hints"><button className="home-ask-button" disabled={openingAsk} aria-busy={openingAsk} onClick={() => composeAsk(query.trim())}><img src={ask.icon} alt="" />{openingAsk ? 'Opening Ask Parallax…' : ask.name}</button><button onClick={() => openPage('terminal', 'Terminal')}><CommandLineIcon />Open terminal</button><button onClick={() => openPage('apps', 'Apps')}><Squares2X2Icon />Explore apps</button><button onClick={() => openBrowser('https://continuum.ceo/parallax-meetings/', 'Parallax meetings', { forceInside: true })}>Open meetings</button></div>
     {auth.connectionIssue && <section className="surface connection-status" role="status"><h2>SLIPSTREAM is unavailable</h2><p>{auth.connectionIssue.message}</p><p>Your saved connection is retained. Local tools remain available.</p><Button icon={ArrowPathIcon} disabled={connectionBusy} onClick={retryConnection}>{connectionBusy?'Retrying…':'Retry connection'}</Button></section>}
     {(!workspace || !auth.connected) ? auth.connectionIssue ? null : <div className="welcome-panel"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Your work belongs here.</h2><p>Connect SLIPSTREAM to bring your organizations, projects, tasks, and ongoing work into Station.</p></div><Button icon={ArrowUpRightIcon} onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM</Button></div> : <>
       <div className="section-heading"><h2>Resume work</h2><Button quiet icon={ArrowPathIcon} onClick={() => run(() => refreshHome(workspace))}>Refresh</Button></div>
@@ -291,8 +374,8 @@ function App() {
       {tab.type === 'terminal' && <Terminals active={tab.id === active && tab.workspace === context} context={tab.workspace} run={run} />}
       {tab.type === 'remote' && tab.id === active && tab.workspace === context && <RemoteDesktop workspace={context} />}
       {tab.type === 'machine' && <Infrastructure active={tab.id === active} workspace={workspace} run={run} openBrowser={openBrowser} openTerminal={()=>openPage('terminal','Terminal')} />}
-      {tab.type === 'settings' && <div className="station-page"><Heading eyebrow="STATION" title="Settings">Your account, device, and workspace connection.</Heading><section className="surface settings-section"><h2>{auth.user?.name || 'Not connected'}</h2><p>{workspace?.name || 'Connect an authorized organization to resume its work.'}</p><label className="optional-app-setting"><input type="checkbox" aria-label="Show NEXUS for SaaS administration" checked={auth.navigation?.showNexusApp === true} disabled={!auth.connected} onChange={event => { const showNexusApp = event.target.checked; run(async () => { const navigation = await call('navigation.save', { companyGroups: [], hiddenTeams: [], ...auth.navigation, showNexusApp }); setAuth(previous => ({ ...previous, navigation })); }); }} /><span><strong>Show NEXUS</strong><small>For managing identity and customers in your own SaaS. Hidden by default.</small></span></label><Button onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM</Button>{auth.connected && <Button quiet onClick={() => run(async () => { const result = await call('auth.logout'); setAuth(result); setProjects({}); setProjectData({}); setDashboard(null); setWorkstreams([]); selectTab('home'); })}>Disconnect this device</Button>}</section><BrowserControls run={run} openBrowser={openBrowser} /></div>}
-      {tab.type === 'browser' && <BrowserSurface tab={tab} active={tab.id === active && tab.workspace === context} run={run} />}
+      {tab.type === 'settings' && <div className="station-page"><Heading eyebrow="STATION" title="Settings">Your account, device, and workspace connection.</Heading><section className="surface settings-section"><h2>{auth.user?.name || 'Not connected'}</h2><p>{workspace?.name || 'Connect an authorized organization to resume its work.'}</p><label className="optional-app-setting"><input type="checkbox" aria-label="Show NEXUS for SaaS administration" checked={auth.navigation?.showNexusApp === true} disabled={!auth.connected} onChange={event => { const showNexusApp = event.target.checked; run(async () => { const navigation = await call('navigation.save', { companyGroups: [], hiddenTeams: [], ...auth.navigation, showNexusApp }); setAuth(previous => ({ ...previous, navigation })); }); }} /><span><strong>Show NEXUS</strong><small>For managing identity and customers in your own SaaS. Hidden by default.</small></span></label><Button onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM</Button>{auth.connected && <Button quiet onClick={() => run(async () => { const result = await call('auth.logout'); setAuth(result); setProjects({}); setProjectData({}); setDashboard(null); setWorkstreams([]); selectTab('home'); })}>Disconnect this device</Button>}</section><ProviderKeys workspace={tab.workspace} active={tab.id === active && tab.workspace === context} run={run} /><BrowserControls run={run} openBrowser={openBrowser} /></div>}
+      {tab.type === 'browser' && <BrowserSurface tab={tab} captureForAsk={captureForAsk} active={tab.id === active && tab.workspace === context} run={run} />}
     </section>)}</div>
     <footer className="station-statusbar"><span><i className={auth.connected ? 'online' : ''} />{auth.connectionIssue ? 'Offline' : auth.connected ? 'Connected workspace' : 'Local workspace'}</span><span>Cloud work continues independently · Local terminals run on this device</span></footer>
     <Dialog open={!!decision} onClose={() => { if (!busy) setDecision(null); }} className="station-dialog"><DialogBackdrop className="dialog-backdrop" /><div className="dialog-viewport"><DialogPanel className="dialog-panel"><span className="eyebrow">HUMAN DECISION</span><DialogTitle>{decision?.action === 'approve' ? 'Approve' : 'Reject'} task</DialogTitle><h3>{decision?.task?.title}</h3><p>{decision?.task?.description}</p><div className="decision-facts"><span>Action</span><strong>{decision?.task?.action || 'Configured executor'}</strong><span>Capabilities</span><strong>{decision?.task?.required_capabilities?.join(', ') || 'As configured by SLIPSTREAM'}</strong></div><>{decision?.task?.action_params && <pre className="decision-parameters">{JSON.stringify(decision.task.action_params,null,2)}</pre>}</><p className="fine-print">Approval can start a cloud action immediately or queue work. Station will not request an additional elevated grant.</p><div className="dialog-actions"><Button quiet disabled={busy} onClick={() => setDecision(null)}>Cancel</Button><Button disabled={busy} onClick={commitDecision}>{busy ? 'Submitting…' : `Confirm ${decision?.action}`}</Button></div></DialogPanel></div></Dialog>
@@ -447,15 +530,22 @@ function Infrastructure({ active, workspace, run, openBrowser, openTerminal }) {
     <section className="infrastructure-services"><div className="section-heading"><h2>Infrastructure services</h2></div><p className="muted">Manage the remote resources authorized for your account through these services.</p><div className="infrastructure-grid">{infrastructureProducts.map(product=><section className="surface infrastructure-card" key={product.key} data-infrastructure={product.key}><header><img src={product.icon} alt=""/><div><h3>{product.name}</h3><span>{product.key==='nebula'?'Networks, clusters, and cloud infrastructure':'Bootstrap, private fabric, and execution runtimes'}</span></div></header><p>{product.key==='nebula'?'Manage networks, connected machines, clusters, and cloud environments.':'Manage machine identities, private fabric membership, and runtime resources.'}</p><Button quiet icon={ArrowUpRightIcon} onClick={()=>openBrowser(product.href,product.name)}>{product.key==='nebula'?'Manage networks and clusters':'Manage fabric and runtimes'}</Button></section>)}</div><p className="fine-print">Remote inventory is managed in the infrastructure services; Station does not yet aggregate it here.</p></section>
   </div>;
 }
-function BrowserSurface({ tab, active, run }) {
+function BrowserSurface({ tab, active, run, captureForAsk }) {
   const region = useRef(null), [address, setAddress] = useState(tab.url);
+  const [provider,setProvider] = useState('parallax');
+  const askPage = isAskAddress(tab.url) || (tab.stationAsk && (!!tab.error || tab.authenticationRequired || provider !== 'parallax'));
+  const cloud = askPage && provider !== 'parallax';
   useEffect(() => setAddress(tab.url), [tab.url]);
   useEffect(() => {
-    if (!active || tab.authenticationRequired) return;
+    if (!active || tab.authenticationRequired || cloud) return;
     const update = () => { if (!region.current) return; const box = region.current.getBoundingClientRect(); call('browser.bounds', { id: tab.browserId, x: box.x, y: box.y, width: box.width, height: box.height }).catch(noop); };
-    const observer = new ResizeObserver(update); observer.observe(region.current); window.addEventListener('resize', update); requestAnimationFrame(update);
-    return () => { observer.disconnect(); window.removeEventListener('resize', update); call('browser.hide').catch(noop); };
-  }, [active, tab.browserId, tab.authenticationRequired]);
-  return <div className="browser-page"><div className="browser-toolbar"><button aria-label="Back" disabled={!tab.canGoBack} onClick={() => run(() => call('browser.back', { id: tab.browserId }))}><ArrowLeftIcon /></button><button aria-label="Forward" disabled={!tab.canGoForward} onClick={() => run(() => call('browser.forward', { id: tab.browserId }))}><ArrowRightIcon /></button><button aria-label="Reload" onClick={() => run(() => call('browser.reload', { id: tab.browserId }))}><ArrowPathIcon /></button><button aria-label="Open current page in default browser" title="Open in default browser" onClick={() => run(() => call('browser.external', { id: tab.browserId }))}><ArrowTopRightOnSquareIcon /></button><form onSubmit={event => { event.preventDefault(); run(() => call('browser.navigate', { id: tab.browserId, url: address })); }}><input aria-label="Browser address" value={address} onChange={event => setAddress(event.target.value)} /></form></div>{tab.error && <div className="station-notice">This page could not load: {tab.error}</div>}{tab.authenticationRequired ? <div className="browser-auth-pending"><Empty title="Continue in your browser" action={<><Button icon={ArrowTopRightOnSquareIcon} onClick={() => run(() => call('browser.external', { id: tab.browserId }))}>Open in browser</Button><Button quiet icon={ArrowPathIcon} onClick={() => run(() => call('browser.navigate', { id: tab.browserId, url: tab.url }))}>Try this tab again</Button></>}>Sign-in opened in your default browser. This tab can reopen when an app session is available.</Empty></div> : <div className="browser-region" ref={region} />}</div>;
+    const observer = new ResizeObserver(update); observer.observe(region.current); window.addEventListener('resize', update);
+    const frame = requestAnimationFrame(update);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', update); call('browser.hide').catch(noop); };
+  }, [active, tab.browserId, tab.authenticationRequired, cloud]);
+  return <div className={askPage && !tab.error && !tab.authenticationRequired ? 'browser-page station-ask-page' : 'browser-page'}>
+    {askPage && <ProviderChat tab={tab} active={active} provider={provider} setProvider={setProvider}/>}
+    {!cloud && <><div className="browser-toolbar"><button aria-label="Back" disabled={!tab.canGoBack} onClick={() => run(() => call('browser.back', { id: tab.browserId }))}><ArrowLeftIcon /></button><button aria-label="Forward" disabled={!tab.canGoForward} onClick={() => run(() => call('browser.forward', { id: tab.browserId }))}><ArrowRightIcon /></button><button aria-label="Reload" onClick={() => run(() => call('browser.reload', { id: tab.browserId }))}><ArrowPathIcon /></button><button aria-label="Add screenshot to Ask Parallax" title="Add a screenshot of this tab to Ask Parallax" disabled={!active || tab.loading || tab.authenticationRequired || !!tab.error} onClick={() => captureForAsk(tab)}><CameraIcon /></button><button aria-label="Open current page in default browser" title="Open in default browser" onClick={() => run(() => call('browser.external', { id: tab.browserId }))}><ArrowTopRightOnSquareIcon /></button><form onSubmit={event => { event.preventDefault(); run(() => call('browser.navigate', { id: tab.browserId, url: address })); }}><input aria-label="Browser address" value={address} onChange={event => setAddress(event.target.value)} /></form></div>{tab.error && <div className="station-notice">This page could not load: {tab.error}</div>}{tab.authenticationRequired ? <div className="browser-auth-pending"><Empty title="Continue in your browser" action={<><Button icon={ArrowTopRightOnSquareIcon} onClick={() => run(() => call('browser.external', { id: tab.browserId }))}>Open in browser</Button><Button quiet icon={ArrowPathIcon} onClick={() => run(() => call('browser.navigate', { id: tab.browserId, url: tab.url }))}>Try this tab again</Button></>}>Sign-in opened in your default browser. This tab can reopen when an app session is available.</Empty></div> : <div className="browser-region" ref={region} />}</>}
+  </div>;
 }
 createRoot(document.getElementById('root')).render(<App />);

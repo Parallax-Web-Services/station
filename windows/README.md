@@ -12,6 +12,49 @@ Home consumes real Slipstream workstreams, attention items and execution state. 
 
 Pins, recency, reviewed-event markers and organization selection use the existing native workspace journal at `%LOCALAPPDATA%\Parallax\Station\workspace-context.json`. Expanded tree preferences are stored in the local shell profile. Operational records remain authoritative in Slipstream. Local preferences are not a shared cross-device database.
 
+## Ask Parallax
+
+Open **Ask Parallax** or press **Ctrl+J** to start a personal chat. You can also type a question into Home and press Enter to move it into the composer. Home still filters workstreams while you type. HTTPS addresses and slash commands keep their existing behavior.
+
+Paste a screenshot with **Ctrl+V** on Home or in chat, drag an image onto chat, or choose **Attach image**. The camera in a browser tab captures only its visible page. Review the preview, then press **Enter** to send or **Shift+Enter** for another line. Each message accepts one PNG, JPEG or WebP up to 32 MB. Station resizes large images to fit 3200 pixels and 6 MB.
+
+### Choose where to send a message
+
+New Ask tabs start on **Parallax · Gemma**, which uses the Parallax router. To use a personal API key, choose **OpenAI** or **Anthropic**, then **Link API key**. Use the model picker in chat to switch models for that tab. In **Settings → Personal API keys**, add, replace or remove a key, or choose a default model. You can also type another supported model ID. Existing saved defaults are preserved. Your provider bills API usage directly.
+
+| Provider | Default for new keys | Other choices |
+| --- | --- | --- |
+| [OpenAI](https://developers.openai.com/api/docs/models) | GPT-6.3 Astra | GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna |
+| [Anthropic](https://platform.claude.com/docs/en/models/overview) | Claude Opus 5.6 | Claude Fable 5.2, Claude Sonnet 5.6, Claude Haiku 5.5 |
+
+Model availability depends on the provider account. Review [Anthropic's data retention requirements](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention) before using Opus or Fable.
+
+The Windows dialog saves keys in Windows Credential Manager for the current Windows user and Station workspace. Local mode has its own scope. The desktop app sends requests directly to the chosen provider. The hosted page and the React shell never receive the key. Linking a key or switching providers sends no request to the provider. If a request fails, Station keeps the draft for manual retry.
+
+OpenAI and Anthropic have separate conversations in the current tab. Closing or moving the tab clears both. The composer can copy an unsent Parallax draft and screenshot for review. A draft marked **Private resources only** stays in Parallax. Each cloud request includes up to six recent text exchanges with the selected provider. To add context from another chat, open **Include earlier messages from other chats**, review the text and select up to six exchanges for that send. Earlier attachments and private-only Parallax exchanges are excluded. A reply may contain information from shared text and is part of the selected provider's conversation.
+
+### Auto with Slipstream v1.0
+
+Choose **Auto** and enable the linked providers you want to allow in this tab. Linking a key leaves cloud routing off. In **Routing options → Models in Auto**, uncheck any model you want to exclude. These limits apply to Auto in this tab, including manual picks and saved preferences. The direct provider tabs have their own controls.
+
+- **Task fit**, **Lower cost** and **Higher capability** change how eligible models are ranked. The composer shows the task, reason, model and destination before you send. Availability and billing depend on your provider account.
+- **Generalist** chooses where ordinary questions, uncertain tasks and requests without a matching specialist go. It defaults to your saved general-chat choice or private Parallax.
+- **Task for this message** corrects the category once. **Model for this message** overrides the recommendation. **Remember for coding**, for example, saves your model choice for this workspace. **Reset this choice** removes it. If a selected model is unavailable, allow it or choose another. Station never resubmits to a different provider on failure.
+- **Private only in Auto** keeps Auto on private Parallax for the tab. Auto also honors the Parallax chat's **Private resources only** setting and recognizes some explicit privacy instructions. Use the checkbox to set a firm limit. Private turns appear in **Recent** and stay out of cloud context sharing.
+- **Use response times** lets comparable successful replies influence suggestions within the current Auto chat. Internal builds also offer **Good fit** and **Poor fit** ratings. Click a rating again to undo it. Turning off **Use ratings and speed** or starting a new Auto chat clears those observations.
+
+Station applies local English-language rules. Some builds also include an optional on-device classifier. It receives the current text when a task needs review. Image pixels, credentials and prior exchanges stay outside classification. Each destination receives its own recent context unless you explicitly share eligible exchanges.
+
+See [Slipstream routing decisions](../docs/slipstream-routing.md) for the implementation, decision order and tests.
+
+### Parallax history and tools
+
+**Recent** reopens personal messages. **New chat** clears the active context. Guest results expire after 24 hours. **Tools & account** opens the photo editor, Business workspace and account controls. **Private resources only** restricts routing. The routing details show which resources processed the request. Screenshot questions use extracted text unless the router has a configured vision resource.
+
+The packaged chat client runs in the isolated Ask page at `https://my.parallax.link/station/ask` with its existing session. Older deployments receive up to four recent exchanges within the 6000-character request limit. With server-side threads, the client sends a parent message ID and the router supplies up to six recent exchanges. Reopening a message can show up to 24 earlier turns. Prior images are not reattached automatically.
+
+The opt-in `--check-live-ask <evidence-directory>` check uses an isolated guest profile. It submits the built-in photo sample, a synthetic screenshot and a follow-up to the live router. It requires a working private text resource and OCR. It also checks provider selection and private draft isolation without sending cloud requests. The Windows smoke test uses simulated provider responses and removes its temporary synthetic credentials.
+
 ## Terminal and native services
 
 The terminal uses the existing Windows **ConPTY** backend with local xterm rendering inside React. Its compact session tabs and neutral dark chrome follow Microsoft Terminal's visual language. Cascadia Mono is used when installed, with Consolas as fallback.

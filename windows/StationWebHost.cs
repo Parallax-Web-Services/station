@@ -12,6 +12,8 @@ namespace Parallax.Station;
 public sealed class StationWebHost : Grid, IDisposable
 {
     internal const string Address = "https://station-shell.invalid/index.html";
+    private const string AskAddress = "https://my.parallax.link/station/ask";
+    private readonly ChatProviders chatProviders;
     internal StationWebView Browser { get; } = new() { UseLayoutRounding=true, SnapsToDevicePixels=true };
     internal StationRuntime Runtime { get; }
     internal Task Ready => ready.Task;
@@ -55,6 +57,7 @@ public sealed class StationWebHost : Grid, IDisposable
     public StationWebHost(string? testDirectory,StationRuntime? runtime = null)
     {
         isolated = testDirectory is not null;
+        chatProviders = new ChatProviders(isolated);
         directory = testDirectory ?? StationServices.StateDirectory;
         Runtime = runtime ?? new(testDirectory); Runtime.Event += Send;
         androidRemote = new AndroidRemote(isolated, () => disposed ? null : Runtime.ContextKey);
@@ -97,6 +100,7 @@ public sealed class StationWebHost : Grid, IDisposable
                 id = message.GetProperty("id").GetString(); string method = message.GetProperty("method").GetString()!; var p = message.GetProperty("params").Clone();
                 object result;
                 if (method == "window.detach") result = await Detach(p);
+                else if (method.StartsWith("provider.",StringComparison.Ordinal)) result = await ProviderAction(method,p);
                 else if (method.StartsWith("desktop.",StringComparison.Ordinal)) result = await RemoteDesktopAction(method,p);
                 else if (method.StartsWith("browser.",StringComparison.Ordinal)) result = await BrowserAction(method,p);
                 else if (method == "clipboard.copy") { Clipboard.SetText(p.GetProperty("text").GetString() ?? ""); result = new { copied = true }; }
@@ -110,6 +114,67 @@ public sealed class StationWebHost : Grid, IDisposable
         core.Navigate(Address);
     }
     internal MainWindow? LastDetachedWindow { get; private set; }
+    private async Task<object> ProviderAction(string method, JsonElement p)
+    {
+        string workspace = Runtime.ContextKey;
+        bool Current() => !disposed && workspace == Runtime.ContextKey && workspace == p.GetProperty("workspace").GetString();
+        if (!Current()) throw new InvalidOperationException("The active workspace changed.");
+        var name = p.GetProperty("provider").GetString();
+        var provider = method == "provider.send" && name == "parallax" ? null : ChatProvider.Find(name);
+        if (method == "provider.status") return chatProviders.Status(workspace,provider!);
+        if (method == "provider.manage")
+        {
+            // Exit the WebView2 callback before starting a modal WPF message loop.
+            await Task.Yield();
+            if (!Current()) throw new InvalidOperationException("The active workspace changed.");
+            return chatProviders.Manage(Window.GetWindow(this)!,workspace,provider!,Current,
+                p.TryGetProperty("model",out var preferred) ? preferred.GetString() : null);
+        }
+        if (method != "provider.send") throw new InvalidOperationException("Unsupported provider operation.");
+        var id = p.GetProperty("id").GetString()!;
+        if (!pages.TryGetValue(id,out var page) || page.Workspace != workspace ||
+            (page.RequestedUrl != AskAddress && page.Control.CoreWebView2.Source != AskAddress))
+            throw new InvalidOperationException("Open Ask Parallax in this workspace.");
+        var ticket = p.GetProperty("ticket").GetString();
+        var payload = await Browser.ExecuteScriptAsync("window.station.takeProviderRequest(" + JsonSerializer.Serialize(ticket) + ")");
+        if (!Current() || !pages.ContainsKey(id) || payload == "null" || payload.Length > 10_000_000)
+            throw new InvalidOperationException("The provider request expired. Try again.");
+        if (provider == null)
+        {
+            if (!Guid.TryParseExact(ticket,"D",out _)) throw new InvalidOperationException("Invalid private request.");
+            return await SendPrivate(page,ticket!,payload,() => Current() && pages.ContainsKey(id));
+        }
+        return await chatProviders.Send(workspace,provider,p.GetProperty("model").GetString()!,payload,
+            p.GetProperty("defaultModel").GetString()!);
+    }
+
+    // Private turns use the existing, isolated Parallax session. Only the local
+    // shell initiates sends. The hosted page has no access to the native bridge.
+    private static async Task<object> SendPrivate(RemoteView page,string ticket,string payload,Func<bool> current)
+    {
+        var core = page.Control.CoreWebView2;
+        var navigation = page.NavigationId;
+        bool Ready() => current() && !page.Checking && !page.AuthenticationRequired &&
+            page.NavigationId == navigation && core.Source == AskAddress;
+        if (!Ready()) throw new InvalidOperationException("Wait for Parallax to finish loading or reopen Ask.");
+        const string prefix = "location.href === '" + AskAddress + "' && document.getElementById('parallax-chat')";
+        var started = await core.ExecuteScriptAsync(prefix + "?.startPrivate?.('" + ticket + "'," + payload + ")");
+        if (started != "true") throw new InvalidOperationException("Private routing is unavailable. Reopen Ask Parallax.");
+        var timer = Stopwatch.StartNew();
+        while (Ready() && timer.Elapsed < TimeSpan.FromSeconds(105))
+        {
+            var state = await core.ExecuteScriptAsync(prefix + "?.privateResult?.('" + ticket + "')");
+            if (!Ready() || state == "null" || state == "false") break;
+            if (state != "true")
+            {
+                var result = JsonSerializer.Deserialize<JsonElement>(state);
+                if (result.TryGetProperty("error",out var error)) throw new InvalidOperationException(error.GetString());
+                return result;
+            }
+            await Task.Delay(500);
+        }
+        throw new InvalidOperationException("Private reply unconfirmed. Check Recent in Parallax before retrying.");
+    }
     private async Task<object> Detach(JsonElement p)
     {
         var tab = p.GetProperty("tab");
@@ -177,9 +242,10 @@ public sealed class StationWebHost : Grid, IDisposable
                     owner.fullScreen = !owner.fullScreen;
                 }));
             }
-            else if (ctrl && (e.Key == System.Windows.Input.Key.K || (remote && e.Key == System.Windows.Input.Key.W)))
+            else if (ctrl && (e.Key == System.Windows.Input.Key.K || e.Key == System.Windows.Input.Key.J || (remote && e.Key == System.Windows.Input.Key.W)))
             {
-                e.Handled = true; string script = e.Key == System.Windows.Input.Key.K ? "window.station.focusSearch()" : "window.station.closeCurrent()";
+                e.Handled = true; string script = e.Key == System.Windows.Input.Key.K ? "window.station.focusSearch()" :
+                    e.Key == System.Windows.Input.Key.J ? "window.station.openAsk()" : "window.station.closeCurrent()";
                 Dispatcher.BeginInvoke(new Action(async () => { if (!owner.disposed) await owner.Browser.ExecuteScriptAsync(script); }));
             }
         };
@@ -221,9 +287,12 @@ public sealed class StationWebHost : Grid, IDisposable
         if (method == "browser.registerLinks") { if(!isolated) StationLinks.Register(); return new { registered = true }; }
         if (method == "browser.open")
         {
-            var uri = Runtime.ApplicationAddress(StationServices.ValidateWebAddress(p.GetProperty("url").GetString()!),Runtime.ContextKey);
+            string workspace = Runtime.ContextKey;
+            if (p.TryGetProperty("workspace",out var requested) && requested.GetString() != workspace)
+                throw new InvalidOperationException("The workspace changed. Open the app again in the selected workspace.");
+            var uri = Runtime.ApplicationAddress(StationServices.ValidateWebAddress(p.GetProperty("url").GetString()!),workspace);
             if (StationServices.IsAuthenticationAddress(uri) || (Runtime.Store.State.BrowserLinkMode == "external" && !(p.TryGetProperty("forceInside",out var force) && force.ValueKind == JsonValueKind.True))) { OpenExternal(uri); return new { external = true }; }
-            string id = Guid.NewGuid().ToString("N"); var view = await CreatePage(id,Runtime.ContextKey); view.RequestedUrl = uri.AbsoluteUri;
+            string id = Guid.NewGuid().ToString("N"); var view = await CreatePage(id,workspace); view.RequestedUrl = uri.AbsoluteUri;
             if (!await SharedSignIn(view,uri)) view.Control.CoreWebView2.Navigate(uri.AbsoluteUri); return new { id, url = uri.AbsoluteUri, workspace = view.Workspace,authenticationRequired = view.AuthenticationRequired,favicon=view.Favicon };
         }
         if (method == "browser.overlay")
@@ -238,6 +307,30 @@ public sealed class StationWebHost : Grid, IDisposable
         var core = page.Control.CoreWebView2;
         switch (method)
         {
+            case "browser.askContext":
+                if (page.Checking || page.AuthenticationRequired || core.Source != AskAddress)
+                    return new { available = false };
+                var state = await core.ExecuteScriptAsync(
+                    "location.href === '" + AskAddress + "' ? document.getElementById('parallax-chat')?.snapshot?.() : null");
+                if (page.Workspace != Runtime.ContextKey || core.Source != AskAddress || state == "null" || state.Length > 10_000_000)
+                    return new { available = false };
+                return JsonSerializer.Deserialize<JsonElement>(state);
+            case "browser.capture":
+                if (!IsPageVisible(key) || overlayVisible || page.AuthenticationRequired || page.Checking ||
+                    !Uri.TryCreate(core.Source, UriKind.Absolute, out var address) || StationServices.IsAuthenticationAddress(address))
+                    throw new InvalidOperationException("Select a loaded browser tab before taking a screenshot.");
+                var navigation = page.NavigationId;
+                using (var stream = new MemoryStream())
+                {
+                    await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
+                    if (navigation != page.NavigationId || page.Workspace != Runtime.ContextKey || !IsPageVisible(key) || page.Checking)
+                        throw new InvalidOperationException("The page changed. Capture the tab again.");
+                    if (stream.Length > 32 * 1024 * 1024) throw new InvalidOperationException("This screenshot exceeds 32 MB.");
+                    return new { image = "data:image/png;base64," + Convert.ToBase64String(stream.GetBuffer(), 0, (int)stream.Length) };
+                }
+            case "browser.askDraft":
+                await ComposeInAsk(page, p);
+                break;
             case "browser.bounds":
                 HidePages();
                 var dpi=System.Windows.Media.VisualTreeHelper.GetDpi(this);
@@ -266,6 +359,24 @@ public sealed class StationWebHost : Grid, IDisposable
             default: throw new InvalidOperationException("Unsupported browser action.");
         }
         return new { done = true };
+    }
+    private async Task ComposeInAsk(RemoteView page, JsonElement parameters)
+    {
+        var core = page.Control.CoreWebView2;
+        for (var i = 0; i < 300 && page.Checking && !page.AuthenticationRequired; i++) await Task.Delay(100);
+        if (page.Checking || page.AuthenticationRequired || page.Workspace != Runtime.ContextKey || core.Source != AskAddress)
+            throw new InvalidOperationException("Ask Parallax is unavailable. Reopen it and try again.");
+        // Pull the one-use draft from the local shell, keeping the inbound bridge
+        // message limit intact even for a high-resolution screenshot.
+        var ticket = parameters.GetProperty("ticket").GetString();
+        var draft = await Browser.ExecuteScriptAsync("window.station.takeAskDraft(" + JsonSerializer.Serialize(ticket) + ")");
+        if (draft == "null" || page.Workspace != Runtime.ContextKey || core.Source != AskAddress)
+            throw new InvalidOperationException("The Ask draft expired. Try again.");
+        var result = await core.ExecuteScriptAsync(
+            "location.href === '" + AskAddress + "' ? document.getElementById('parallax-chat')?.compose(..."+draft+") : null");
+        var error = JsonSerializer.Deserialize<string>(result);
+        if (error != "") throw new InvalidOperationException(error ?? "Could not open the Parallax chat composer.");
+        if (ReferenceEquals(activePage,page) && !overlayVisible) page.Control.Focus();
     }
     private void OpenExternal(Uri uri)
     {
@@ -337,7 +448,7 @@ public sealed class StationWebHost : Grid, IDisposable
     private static readonly HashSet<string> FirstPartyOrigins = new(StringComparer.OrdinalIgnoreCase)
     {
         "https://continuum.ceo", "https://slipstream.codes", "https://plexus.team", "https://positronic.app",
-        "https://my.parallaxweb.services", "https://nebula.parallax.link", "https://nucleus.parallax.link"
+        "https://my.parallaxweb.services", "https://nebula.parallax.link", "https://nucleus.parallax.link", "https://my.parallax.link"
     };
     // These routes may redirect through existing OAuth without showing a login document.
     // NavigationCompleted keeps any rendered authentication screen outside Station.
@@ -353,6 +464,7 @@ public sealed class StationWebHost : Grid, IDisposable
         var core = page.Control.CoreWebView2;
         try
         {
+            if (page.Workspace != Runtime.ContextKey || Runtime.Workspace is null) return false;
             page.SharedSession = true;
             string prepare=nexus + "/station/session/start?target=" + Uri.EscapeDataString(destination.AbsoluteUri) + "&subject=" + Runtime.Workspace!.UserId;
             using var prepareTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -364,6 +476,7 @@ public sealed class StationWebHost : Grid, IDisposable
             string raw = await core.ExecuteScriptAsync("document.querySelector('meta[name=station-challenge]')?.content||null");
             string? challenge = JsonSerializer.Deserialize<string>(raw);
             if (challenge is null || challenge.Length != 64 || challenge.Any(c => !char.IsAsciiLetterOrDigit(c))) throw new InvalidOperationException("The Nexus shared sign-in service needs to be deployed.");
+            if (page.Workspace != Runtime.ContextKey) { page.SharedSession = false; return false; }
             SignInTrace?.Invoke("Requesting scoped session ticket");
             string ticket = await Runtime.SharedSessionTicket(challenge);
             SignInTrace?.Invoke("Scoped session ticket received");
@@ -463,6 +576,12 @@ public sealed class StationWebHost : Grid, IDisposable
                 try
                 {
                     var uri = StationServices.ValidateWebAddress(e.Uri);
+                    if (!page.SharedSession && page.RequestedUrl == AskAddress && uri.GetLeftPart(UriPartial.Path) == "https://my.parallax.link/auth/nexus" && uri.Query == "?surface=station")
+                    {
+                        e.Cancel = true;
+                        page.Owner.Send(new { type = "ask.connect", workspace });
+                        return;
+                    }
                     if (StationServices.IsAuthenticationAddress(uri) && !(page.SharedSession && IsSilentSignInRoute(uri))) { e.Cancel = true; page.Owner.RequireAuthentication(page,id,uri); return; }
                     page.Checking = true; control.Visibility = Visibility.Collapsed;
                 }
@@ -486,6 +605,13 @@ public sealed class StationWebHost : Grid, IDisposable
                     // Keep the surface hidden until a credential form has been ruled out.
                     if (e.IsSuccess && await core.ExecuteScriptAsync("!!document.querySelector('input[type=password]')") == "true")
                     { page.Owner.RequireAuthentication(page,id,StationServices.ValidateWebAddress(core.Source)); return; }
+                    // Older Ask deployments expose the task API but only a single-request UI.
+                    // Install the same chat client in that page, without a native message handler.
+                    if (e.IsSuccess && core.Source == AskAddress && e.NavigationId == page.NavigationId)
+                    {
+                        var script = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"Assets","Shell","ask-chat.js"));
+                        await core.ExecuteScriptAsync("if (location.href === '" + AskAddress + "' && !document.getElementById('parallax-chat')) {" + script + "\n}");
+                    }
                 }
                 catch (Exception) { if (page.Owner.disposed) return; }
                 if (e.NavigationId != page.NavigationId || page.AuthenticationRequired) return;

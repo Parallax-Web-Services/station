@@ -22,7 +22,8 @@ public partial class App : Application
             catch (Exception error) { File.WriteAllText(Path.Combine(e.Args[1],"context-restart-failure.txt"),error.ToString()); Shutdown(1); }
             return;
         }
-        string? output = e.Args.Length == 2 && e.Args[0] == "--smoke-test" ? Path.GetFullPath(e.Args[1]) : null;
+        bool checkAsk = e.Args.Length == 2 && e.Args[0] == "--check-live-ask";
+        string? output = e.Args.Length == 2 && (checkAsk || e.Args[0] == "--smoke-test") ? Path.GetFullPath(e.Args[1]) : null;
         try
         {
             if (output is not null)
@@ -53,7 +54,9 @@ public partial class App : Application
                 if(target is not null)await Open(target);
                 return;
             }
-            await WebShellChecks.Run(window,output); Shutdown(0);
+            if (checkAsk) await StationAskChecks.Run(window.WebHost,output);
+            else await WebShellChecks.Run(window,output);
+            Shutdown(0);
         }
         catch (Exception error)
         {

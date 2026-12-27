@@ -7,23 +7,24 @@ namespace Parallax.Station;
 // The OS vault is separate from workspace journals and browser profiles.
 internal static class DeviceCredential
 {
-    private const string Prefix = "Parallax.Station/Slipstream/";
+    private static string Target(string scope) => "Parallax.Station/" +
+        (scope.StartsWith("Chat/",StringComparison.Ordinal) ? scope : "Slipstream/" + scope);
     public static void Save(string origin, string token)
     {
         byte[] bytes = Encoding.Unicode.GetBytes(token);
-        var credential = new Credential { Type = 1, TargetName = Prefix + origin, UserName = "Station device", Persist = 2, BlobSize = (uint)bytes.Length, Blob = Marshal.AllocHGlobal(bytes.Length) };
+        var credential = new Credential { Type = 1, TargetName = Target(origin), UserName = "Station device", Persist = 2, BlobSize = (uint)bytes.Length, Blob = Marshal.AllocHGlobal(bytes.Length) };
         try { Marshal.Copy(bytes, 0, credential.Blob, bytes.Length); if (!CredWrite(ref credential, 0)) throw new Win32Exception(Marshal.GetLastWin32Error()); }
         finally { Marshal.FreeHGlobal(credential.Blob); Array.Clear(bytes); }
     }
     public static string? Load(string origin)
     {
-        if (!CredRead(Prefix + origin, 1, 0, out var pointer))
+        if (!CredRead(Target(origin), 1, 0, out var pointer))
         { if (Marshal.GetLastWin32Error() == 1168) return null; throw new Win32Exception(Marshal.GetLastWin32Error()); }
         try { var credential = Marshal.PtrToStructure<Credential>(pointer); return Marshal.PtrToStringUni(credential.Blob, (int)credential.BlobSize / 2); }
         finally { CredFree(pointer); }
     }
     public static void Delete(string origin)
-    { if (!CredDelete(Prefix + origin, 1, 0) && Marshal.GetLastWin32Error() != 1168) throw new Win32Exception(Marshal.GetLastWin32Error()); }
+    { if (!CredDelete(Target(origin), 1, 0) && Marshal.GetLastWin32Error() != 1168) throw new Win32Exception(Marshal.GetLastWin32Error()); }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct Credential
     {

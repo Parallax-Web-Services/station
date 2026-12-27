@@ -4,7 +4,9 @@ let sequence = 0;
 export function call(method, params = {}) {
   return new Promise((resolve, reject) => {
     const id = String(++sequence);
-    const timeout = setTimeout(() => { pending.delete(id); reject(new Error('Station did not respond. Refresh before retrying a write.')); }, 60000);
+    // Leave the native key manager open while the user retrieves a key.
+    const interactive = method === 'provider.manage';
+    const timeout = interactive ? null : setTimeout(() => { pending.delete(id); reject(new Error('Station did not respond. Refresh before retrying a write.')); }, method === 'provider.send' ? 120000 : 60000);
     pending.set(id, { resolve, reject, timeout });
     window.chrome.webview.postMessage({ id, method, params });
   });

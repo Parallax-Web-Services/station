@@ -37,6 +37,11 @@
 .returning-home .home-intro h1{font-size:23px;margin:2px 0}
 .returning-home .home-intro p{margin:2px 0 0}
 .returning-home .command-hints{margin-bottom:18px}
+.command-hints{flex-wrap:wrap}
+.command-hints .home-ask-button{gap:8px;min-height:38px;padding:5px 14px 5px 7px;border:1px solid #685575;border-radius:999px;background:#251d30;color:#f2eaf7;font-size:12px;font-weight:600}
+.home-ask-button img{width:25px;height:25px}
+.home-ask-button:hover{background:#352a42}
+.station-ask-page .browser-toolbar{display:none}
 .returning-home .work-card{padding:13px 16px}
 .returning-home .work-card h3{margin-top:12px}
 .draft-status{min-height:15px;margin:6px 0 10px;color:#b5a1ca;font-size:10px}

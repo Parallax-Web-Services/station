@@ -36,6 +36,7 @@ internal static class WebShellChecks
         }
         await host.Ready.WaitAsync(TimeSpan.FromSeconds(35));
         await BrowserContractChecks.Run();
+        await ChatProviderChecks.Run(window);
         if(host.Browser.CoreWebView2.Settings.IsStatusBarEnabled)throw new InvalidOperationException("The shell still exposes the browser link-status footer.");
         async Task<string> Script(string source) => await host.Browser.ExecuteScriptAsync(source);
         async Task<JsonElement> Rpc(string method,object? parameters = null)
@@ -70,6 +71,29 @@ internal static class WebShellChecks
         async Task Capture(string name)
         { await Task.Delay(250); using var file = File.Create(Path.Combine(output,name + ".png")); await host.Browser.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file); }
         await Wait("!!document.querySelector('.station-brand')","React Station shell did not mount.");
+        if (await Script("!!document.querySelector('meta[name=parallax-router]')") == "true")
+        {
+            await Script("""
+                {
+                    const worker = new Worker('/parallax-router/worker.js', {type:'module'});
+                    worker.onmessage = ({data}) => {
+                        if(data.id === 1) {
+                            window.routerCheck = data;
+                            worker.postMessage({id:2,text:'Do something with it.'});
+                        } else { window.routerFallback = data; worker.terminate(); }
+                    };
+                    worker.onerror = () => { window.routerCheck = {status:'unavailable'}; worker.terminate(); };
+                    worker.postMessage({id:1, text:'This thing crashes every time I click the blue button.'});
+                }
+                """);
+            await Wait("!!window.routerCheck","The packaged Parallax Router did not respond.");
+            var prediction = await Script("window.routerCheck");
+            File.WriteAllText(Path.Combine(output,"router.json"),prediction);
+            if (await Script("window.routerCheck.task === 'code' && window.routerCheck.model === 'slipstream-v1'") != "true")
+                throw new InvalidOperationException("The local Slipstream classifier failed the crash prompt.");
+            await Wait("window.routerFallback?.task === 'general' && window.routerFallback.abstained && typeof window.parallaxRanker?.rank === 'function'",
+                "The packaged router did not defer an unclear request to the generalist.");
+        }
         if(contractFixture)
         {
             await Wait("!!document.querySelector('.connection-status')","An unavailable startup connection was not handled as offline.");
