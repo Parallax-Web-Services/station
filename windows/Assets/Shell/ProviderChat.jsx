@@ -82,7 +82,7 @@ function AutoModels({links,enabled,excluded,change,disabled}) {
   </>;
 }
 
-export default function ProviderChat({tab, active, provider, setProvider}) {
+export default function ProviderChat({tab, active, provider, setProvider, launch}) {
   const [links,setLinks] = useState({}), [error,setError] = useState('');
   const [text,setText] = useState(''), [image,setImage] = useState('');
   const [history,setHistory] = useState({openai:[],anthropic:[],auto:[]});
@@ -90,6 +90,10 @@ export default function ProviderChat({tab, active, provider, setProvider}) {
   const [busy,setBusy] = useState(false), [preparing,setPreparing] = useState(false);
   const [privateOnly,setPrivateOnly] = useState(false);
   const [sending,setSending] = useState(false);
+  const [connecting,setConnecting] = useState(false);
+  useEffect(() => {
+    if (active && launch) return launch.cancel;
+  },[active,launch]);
   const input = useRef(null), picker = useRef(null), log = useRef(null), review = useRef(null);
   const lastDraft = useRef(null);
   const [manual,setManual] = useState({}), [enabled,setEnabled] = useState({});
@@ -178,10 +182,11 @@ export default function ProviderChat({tab, active, provider, setProvider}) {
 
   async function choose(next) {
     if (locked || next === provider) return;
+    if (launch?.busy) { setError('Wait for the conversation or cancel the pending action.'); return; }
     setBusy(true); setInclude([]); setOverride(''); setTaskChoice(''); setOptionsOpen(false); setError('');
     try {
       if (!local) {
-        const snapshot = await call('browser.askContext',{id:tab.browserId});
+        const snapshot = launch ? launch.composer.snapshot() : await call('browser.askContext',{id:tab.browserId});
         setEarlier(reviewExchanges(snapshot?.earlier,'Parallax'));
         setPrivateOnly(!!snapshot?.privateOnly);
         // Carry an unsent draft only into a blank composer. A private draft stays in Parallax.
@@ -235,7 +240,8 @@ export default function ProviderChat({tab, active, provider, setProvider}) {
       if (locked) throw Error('Wait for the current message.');
       if ((text && question && text !== question) || (src && image)) throw Error('Send or clear your current provider draft first.');
       if (question) setText(question);
-      if (src) {
+      if (src instanceof File) await attach([src]);
+      else if (src) {
         const [header,data] = src.split(',');
         await attach([new File([Uint8Array.from(atob(data),ch => ch.charCodeAt(0))],'Screenshot',{type:header.slice(5,-7)})]);
       }
@@ -256,6 +262,11 @@ export default function ProviderChat({tab, active, provider, setProvider}) {
     setSending(true); setError('');
     const start = performance.now();
     try {
+      if (privateRoute && launch) {
+        setConnecting(true);
+        await launch.waitForConnection();
+        setConnecting(false);
+      }
       const response = await call('provider.send',{provider:recipient,workspace:tab.workspace,id:tab.browserId,
         ticket,model:model.id,defaultModel:links[recipient]?.model});
       if (!response?.text) throw Error('The provider did not return a reply.');
@@ -269,8 +280,8 @@ export default function ProviderChat({tab, active, provider, setProvider}) {
       setHistory(old => ({...old,[provider]:[...old[provider],turn]}));
       setInclude([]); setOverride(''); setTaskChoice(''); setText(''); setImage('');
       if (review.current) review.current.open = false;
-    } catch (err) { setError(err.message + ' Your draft is still here.'); }
-    finally { pending.delete(ticket); setSending(false); requestAnimationFrame(() => input.current?.focus()); }
+    } catch (err) { setError(err.message.endsWith('Your draft is still here.') ? err.message : err.message + ' Your draft is still here.'); }
+    finally { pending.delete(ticket); setConnecting(false); setSending(false); requestAnimationFrame(() => input.current?.focus()); }
   }
 
   return <>
@@ -426,8 +437,9 @@ export default function ProviderChat({tab, active, provider, setProvider}) {
             if (event.target.files.length) attach([...event.target.files]); event.target.value='';
           }}/>
           <button type="button" className="station-button quiet" disabled={locked || !!image} onClick={() => picker.current.click()}><PaperClipIcon/>Attach image</button>
+          {connecting && <button type="button" className="station-button quiet" onClick={launch.cancel}>Cancel</button>}
           <button className="station-button" type="submit" disabled={locked || routing || !ready || !model || (!privateRoute && !linked) || (!text.trim() && !image)}>
-            {sending ? 'Waiting for '+sendTo+'…' : routing ? 'Checking…' : sendTo ? 'Send to '+sendTo : 'Choose a model'}<ArrowUpIcon/>
+            {connecting ? 'Connecting…' : sending ? 'Waiting for '+sendTo+'…' : routing ? 'Checking…' : sendTo ? 'Send to '+sendTo : 'Choose a model'}<ArrowUpIcon/>
           </button>
         </div>
         {(preparing || error) && <p className="provider-error" role="status">{preparing ? 'Preparing image…' : error}</p>}

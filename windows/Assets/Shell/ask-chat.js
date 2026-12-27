@@ -1,5 +1,6 @@
-// Both renderers use the same image preparation. Only the hosted page mounts Orbit chat.
-(() => {
+// Reuse one composer and image pipeline. The local first screen has no
+// network access. The isolated hosted page owns submission and history.
+(function install(launch) {
   'use strict';
   async function prepareAttachment(source) {
     const blob = await prepare(source);
@@ -11,17 +12,19 @@
     });
     return {blob,url};
   }
-  if (location.origin === 'https://station-shell.invalid') {
+  if (location.origin === 'https://station-shell.invalid' && !launch) {
     window.prepareChatImage = prepareAttachment;
+    window.createAskComposer = options => install(options);
     return;
   }
   const config = document.querySelector('meta[name="orbit-tasks"][data-nexus-tasks]');
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
   const shell = document.querySelector('.app-shell');
-  if (!config || !csrf || !shell || document.getElementById('parallax-chat')) return;
-  const threaded = config.hasAttribute('data-chat-threads');
+  if (!launch && (!config || !csrf || !shell || document.getElementById('parallax-chat'))) return;
+  const threaded = config?.hasAttribute('data-chat-threads');
   const host = document.createElement('div');
-  host.id = 'parallax-chat';
+  if (launch) host.className = 'ask-composer';
+  else host.id = 'parallax-chat';
   const root = host.attachShadow({mode:'open'});
   const $ = selector => root.querySelector(selector);
   const node = (name, text, cls) => {
@@ -30,6 +33,7 @@
     if (cls) el.className = cls;
     return el;
   };
+  const mark = (launch ? '/assets/' : '/orbit/assets/') + 'parallax-mark.svg';
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
     :host{position:fixed;inset:0;display:block;z-index:1000;background:radial-gradient(ellipse at 48% 42%,#22182e 0%,#130d1b 65%);font:15px/1.6 Inter,system-ui,sans-serif;color:#f6f1fa;text-align:left;color-scheme:dark;--line:#45364f;--quiet:#b9aac6;--accent:#dac2ff}
@@ -106,17 +110,18 @@
     @media(max-width:420px){header .identity{display:none}header{justify-content:space-between}header button{font-size:12px}header svg{display:none}.row label{font-size:12px}#attach span{display:none}.starters{display:none}}
     @media(max-height:520px){.intro img,.starters,.hint{display:none}.intro{padding-top:0;margin-bottom:10px}main.empty footer{padding-bottom:12px}footer{padding-bottom:6px}textarea{min-height:36px}}
   `);
+  if (launch) sheet.insertRule(':host(.ask-composer){position:absolute;z-index:auto}');
   root.adoptedStyleSheets = [sheet];
   root.innerHTML = `
     <main class="empty">
-      <header><div class="identity"><img src="/orbit/assets/parallax-mark.svg" alt=""><span>Ask Parallax</span></div>
+      <header><div class="identity"><img src="${mark}" alt=""><span>Ask Parallax</span></div>
         <button id="tools">Tools &amp; account</button>
         <button id="history"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>Recent</button>
         <button id="new"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>New chat</button>
       </header>
       <div id="scroll"><div id="stream" role="log" aria-label="Conversation" aria-live="polite"></div></div>
       <section class="intro">
-        <img src="/orbit/assets/parallax-mark.svg" alt="">
+        <img src="${mark}" alt="">
         <h1>What can I help with?</h1>
         <p>Ask a question or paste a screenshot. Parallax will choose how to handle it.</p>
       </section>
@@ -146,13 +151,16 @@
   const lastCompleted = () => turns.findLast(turn => turn.status === 'completed');
   let turns = [], file, preview, preparing = false, sending = false, loading = false;
   let key, timer, revision = 0, historyRead = 0, cursor;
-  const guest = !config.dataset.account;
+  const guest = !config?.dataset.account;
   const tools = node('button','Back to chat','text-button');
   tools.type = 'button';
-  shell.querySelector('.masthead').prepend(tools);
-  document.body.append(host);
+  if (!launch) {
+    shell.querySelector('.masthead').prepend(tools);
+    document.body.append(host);
+  }
 
   function displayChat(visible) {
+    if (launch) return;
     host.hidden = !visible;
     for (const el of [shell, document.querySelector('.site-footer'), document.querySelector('.skip-link')]) {
       if (el) el.toggleAttribute('inert', visible);
@@ -161,9 +169,9 @@
     if (visible) draft.focus({preventScroll:true});
     else tools.focus();
   }
-  $('#tools').onclick = () => displayChat(false);
+  $('#tools').onclick = () => launch ? openHosted('tools') : displayChat(false);
   tools.onclick = () => displayChat(true);
-  window.addEventListener('orbit-account', () => { if (!host.hidden) shell.inert = true; });
+  if (!launch) window.addEventListener('orbit-account', () => { if (!host.hidden) shell.inert = true; });
   const status = text => { notice.textContent = text; };
   function sync() {
     const pending = active(turns.at(-1));
@@ -175,6 +183,7 @@
     $('#attach').disabled = locked || preparing || !!file;
     $('#remove').disabled = locked || preparing;
     $('#new').disabled = $('#history').disabled = locked || preparing;
+    if (launch) $('#tools').disabled = locked || preparing;
     send.disabled = locked || preparing || pending || (!draft.value.trim() && !file);
     $('.intro').hidden = $('.starters').hidden = !!turns.length;
     root.querySelectorAll('.starters button').forEach(button => { button.disabled = locked; });
@@ -183,9 +192,9 @@
     draft.style.height = 'auto';
     draft.style.height = draft.scrollHeight + 'px';
     $('.hint').textContent = [
-      file ? (config.dataset.vision === '1' ? 'Image analysis enabled' : 'Screenshot questions use extracted text') : 'Ctrl+V to paste an image',
-      'Shift+Enter for a new line', guest ? 'Guest history lasts 24 hours' : 'Personal history'
-    ].join('  ·  ');
+      file ? (launch ? 'Screenshot attached' : config.dataset.vision === '1' ? 'Image analysis enabled' : 'Screenshot questions use extracted text') : 'Ctrl+V to paste an image',
+      'Shift+Enter for a new line', launch ? '' : guest ? 'Guest history lasts 24 hours' : 'Personal history'
+    ].filter(Boolean).join('  ·  ');
   }
   function clearFile() {
     file = preview = key = null;
@@ -238,7 +247,7 @@
   }
   $('#attach').onclick = () => picker.click();
   picker.onchange = () => { if (picker.files.length) attach([...picker.files]); picker.value = ''; };
-  document.addEventListener('paste', event => {
+  (launch ? host : document).addEventListener('paste', event => {
     if (host.hidden || panel.open || viewer.open) return;
     const clipboard = event.clipboardData;
     if (!clipboard) return;
@@ -390,8 +399,10 @@
     }
   }
   const reconnecting = 'Waiting for an update. Your message is in Recent.';
-  document.addEventListener('visibilitychange',() => schedule(0));
-  window.addEventListener('online',() => schedule(0));
+  if (!launch) {
+    document.addEventListener('visibilitychange',() => schedule(0));
+    window.addEventListener('online',() => schedule(0));
+  }
 
   // Older routers accept a single objective. Never feed a nested transcript back
   // to them. The thread-aware endpoint instead receives only the parent ID.
@@ -421,6 +432,7 @@
   form.onsubmit = async event => {
     event.preventDefault();
     if (send.disabled) return;
+    if (launch) return openHosted('send');
     const question = draft.value.trim() || 'Explain this screenshot.';
     const body = new FormData();
     try { body.set('objective',threaded ? question : legacyObjective(question)); }
@@ -490,7 +502,7 @@
       cursor = data.next_cursor; $('#more').hidden = !cursor;
     } catch (error) { if (ticket === historyRead) list.replaceChildren(node('p',error.message)); }
   }
-  $('#history').onclick = () => history();
+  $('#history').onclick = () => launch ? openHosted('history') : history();
   $('#historyPanel .row button').onclick = () => panel.close();
   $('#more').onclick = () => history(true);
 
@@ -543,7 +555,7 @@
     if (result !== true) autoJob = null;
     return result;
   };
-  // Only an explicit action in the local shell can supply a draft. No automatic send.
+  // Preparing a draft never sends it. The shell commits an explicit action separately.
   host.compose = (text = '', image = '') => {
     displayChat(true);
     if (panel.open) panel.close();
@@ -552,7 +564,8 @@
     if (image && file) return 'Remove the current attachment first.';
     if (text && draft.value && draft.value !== text) return 'Send or clear the current Ask draft first.';
     if (text) { draft.value = text; key = null; sync(); }
-    if (image) {
+    if (launch && image instanceof File) attach([image]);
+    else if (image) {
       const [prefix, data] = image.split(',');
       const type = prefix.slice(5,-7);
       attach([new File([Uint8Array.from(atob(data),c => c.charCodeAt(0))],'Screenshot.' + type.split('/')[1],{type})]);
@@ -560,5 +573,30 @@
     draft.focus();
     return '';
   };
+  async function openHosted(action) {
+    if (loading || preparing || sending) return;
+    loading = true;
+    sync();
+    const cancel = node('button','Cancel','outline');
+    cancel.onclick = launch.cancel;
+    status('Connecting to Parallax… ');
+    notice.append(cancel);
+    try {
+      await launch.transfer(action, [draft.value, preview || '', privacy.checked]);
+    } catch (error) {
+      status(error.message + (error.message.endsWith('Your draft is still here.') ? '' : ' Your draft is still here.'));
+      loading = false;
+      sync();
+      if (host.isConnected && host.getClientRects().length) draft.focus();
+    }
+  }
+
   displayChat(true); sync();
+  if (launch) return {
+    host, compose:host.compose, snapshot:host.snapshot,
+    focus:() => { sync(); if (!viewer.open) draft.focus({preventScroll:true}); },
+    dirty:() => !!(draft.value || file || preparing || loading),
+    sending:() => status('Opening the conversation…'),
+    move:() => openHosted('compose')
+  };
 })();

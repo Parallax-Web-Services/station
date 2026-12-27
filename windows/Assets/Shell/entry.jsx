@@ -13,6 +13,7 @@ import BrowserControls from './BrowserControls';
 import ProviderChat, { ProviderKeys, cloudComposer, confirmLeaveChat } from './ProviderChat';
 import SlipstreamWorkspace from './SlipstreamWorkspace';
 import { call, subscribe } from './bridge';
+import { startAsk, askLaunch } from './ask-launch.mjs';
 import './station.css';
 
 const additionalProducts = brands.map(brand => ({ key: brand.key, name: brand.name, role: brand.role, description: brand.role + '.', accent: brand.accent, icon: '/assets/' + brand.mark.split('/').pop(), href: brand.url, links: [{ id: 'service', label: 'Open ' + brand.name, href: brand.url }] }));
@@ -104,6 +105,9 @@ function App() {
   const openPage = (type, title) => openTab({ id: `${context}:${type}`, type, title, workspace: context });
   const closeTab = tab => {
     if (tab.type === 'home' || !confirmLeaveChat(tab.browserId)) return;
+    const launch = askLaunch(tab.browserId);
+    if (launch?.composer.dirty() && !window.confirm('Close Ask and discard the current draft?')) return;
+    launch?.close();
     if (tab.type === 'browser') call('browser.close', { id: tab.browserId }).catch(noop);
     if (tab.type === 'terminal') for (const session of terminalInstances.values()) if (session.workspace === tab.workspace) call('terminal.close', { id: session.id }).catch(noop);
     const index=tabs.findIndex(item=>item.id===tab.id);
@@ -116,6 +120,21 @@ function App() {
       selectTab(existing.id);
       if(!cloudComposer(existing.browserId) && (existing.error || existing.authenticationRequired || (openingAsk && !isAskAddress(existing.url)))) await call('browser.navigate',{id:existing.browserId,url});
       return existing;
+    }
+    if (url === ask.href) {
+      const browserId = crypto.randomUUID().replaceAll('-','');
+      const tab = {id:'browser:'+browserId, browserId, type:'browser', workspace:context,
+        title:ask.name, url, stationAsk:true};
+      startAsk(tab, {
+        call, mount:window.createAskComposer,
+        current:() => activeTab.current === tab.id && currentRef.current === context,
+        reveal:async (action,draft) => {
+          await deliverDraft(tab,draft,action);
+          setTabs(previous => previous.map(item => item.id === tab.id ? {...item,askHosted:true} : item));
+        }
+      });
+      openTab(tab);
+      return tab;
     }
     const result = await call('browser.open', { url, workspace: context, forceInside: openingAsk || options.forceInside === true });
     if (result.external) return;
@@ -137,22 +156,28 @@ function App() {
     askDrafts.current.delete(ticket);
     return payload?.context === currentRef.current ? payload.draft : null;
   };
+  const deliverDraft = async (tab,draft,action) => {
+    const ticket = crypto.randomUUID();
+    askDrafts.current.set(ticket,{context,draft});
+    try { await call('browser.askDraft',{id:tab.browserId,ticket,action}); }
+    finally { askDrafts.current.delete(ticket); }
+  };
   const composeAsk = (text = '', image = '') => run(async () => {
     if (currentRef.current !== context) return;
     const tab = await openApplication(ask.href,ask.name);
     if (!tab || tab.workspace !== currentRef.current) return;
     const local = cloudComposer(tab.browserId);
-    if (local) {
-      await local(text,image);
-      if (text) setQuery(value => value.trim() === text ? '' : value);
-      return;
+    const launch = askLaunch(tab.browserId);
+    if (local) await local(text,image);
+    else if (launch) {
+      const error = launch.composer.compose(text,image);
+      if (error) throw Error(error);
+    } else {
+      const src = image instanceof File ? (await window.prepareChatImage(image)).url : image;
+      if (currentRef.current !== context || activeTab.current !== tab.id) return;
+      await deliverDraft(tab,[text,src]);
     }
-    const ticket = crypto.randomUUID();
-    askDrafts.current.set(ticket,{context,draft:[text,image]});
-    try {
-      await call('browser.askDraft',{id:tab.browserId,ticket});
-      if (text) setQuery(value => value.trim() === text ? '' : value);
-    } finally { askDrafts.current.delete(ticket); }
+    if (text) setQuery(value => value.trim() === text ? '' : value);
   });
   const openAsk = () => composeAsk();
   window.station.openAsk = openAsk;
@@ -168,10 +193,8 @@ function App() {
       setNotice('Paste one PNG, JPEG or WebP image up to 32 MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => { if (activeTab.current === 'home') composeAsk(query.trim(),reader.result); };
-    reader.onerror = () => setNotice('Could not read the screenshot. Try pasting it again.');
-    reader.readAsDataURL(files[0]);
+    // Open immediately. Decode in the composer without a base64 round trip.
+    composeAsk(query.trim(),files[0]);
   };
   useEffect(() => {
     if (active !== 'home') return;
@@ -185,6 +208,12 @@ function App() {
   const openingAsk = openingApps.has(context + ':ask');
   const detachTab = tab => run(async () => {
     if (!confirmLeaveChat(tab.browserId)) return;
+    const launch = askLaunch(tab.browserId);
+    if (launch) {
+      selectTab(tab.id);
+      await launch.composer.move();
+      if (askLaunch(tab.browserId)) return;
+    }
     const result = await call('window.detach', { tab });
     if (result.moved) { setTabs(previous => previous.filter(item => item.id !== tab.id)); selectTab('home'); }
   });
@@ -306,9 +335,10 @@ function App() {
       openTab({ id: `${event.workspace}:connect`, type:'connect', title:'Connect SLIPSTREAM', workspace:event.workspace });
     }
     if (event.type === 'navigation.changed') call('navigation.get').then(navigation => setAuth(previous => ({ ...previous, navigation }))).catch(noop);
-    if (event.type === 'browser.state') setTabs(previous => previous.map(tab => tab.browserId === event.id ? { ...tab, ...Object.fromEntries(Object.entries(event).filter(([key]) => !['id', 'type', 'workspace'].includes(key))) } : tab));
+    // Sign-in redirects belong to the hidden view, never to the local draft.
+    if (event.type === 'browser.state' && !askLaunch(event.id)) setTabs(previous => previous.map(tab => tab.browserId === event.id ? { ...tab, ...Object.fromEntries(Object.entries(event).filter(([key]) => !['id', 'type', 'workspace'].includes(key))) } : tab));
     if (event.type === 'browser.opened') { const tab = { ...event, id: `browser:${event.id}`, browserId: event.id, type: 'browser' }; openTab(tab); }
-    if (event.type === 'browser.closed') { setTabs(previous => previous.filter(tab => tab.browserId !== event.id)); selectTab('home'); }
+    if (event.type === 'browser.closed' && !askLaunch(event.id)) { setTabs(previous => previous.filter(tab => tab.browserId !== event.id)); selectTab('home'); }
   }), []);
   const TaskNodes = ({ tasks, parent, project, identity, trail = [] }) => tasks.filter(task => parentOf(task) === parent).map(task => {
     if (trail.includes(task.id)) return null;
@@ -531,22 +561,46 @@ function Infrastructure({ active, workspace, run, openBrowser, openTerminal }) {
     <section className="infrastructure-services"><div className="section-heading"><h2>Infrastructure services</h2></div><p className="muted">Manage the remote resources authorized for your account through these services.</p><div className="infrastructure-grid">{infrastructureProducts.map(product=><section className="surface infrastructure-card" key={product.key} data-infrastructure={product.key}><header><img src={product.icon} alt=""/><div><h3>{product.name}</h3><span>{product.key==='nebula'?'Networks, clusters, and cloud infrastructure':'Bootstrap, private fabric, and execution runtimes'}</span></div></header><p>{product.key==='nebula'?'Manage networks, connected machines, clusters, and cloud environments.':'Manage machine identities, private fabric membership, and runtime resources.'}</p><Button quiet icon={ArrowUpRightIcon} onClick={()=>openBrowser(product.href,product.name)}>{product.key==='nebula'?'Manage networks and clusters':'Manage fabric and runtimes'}</Button></section>)}</div><p className="fine-print">Remote inventory is managed in the infrastructure services; Station does not yet aggregate it here.</p></section>
   </div>;
 }
+function FirstComposer({launch,active}) {
+  const editorHost = useRef(null);
+  React.useLayoutEffect(() => {
+    editorHost.current.append(launch.composer.host);
+    return () => launch.composer.host.remove();
+  },[launch]);
+  React.useLayoutEffect(() => {
+    if (!active) return;
+    launch.composer.focus();
+    return launch.cancel;
+  },[launch,active]);
+  useEffect(() => {
+    // A frame callback runs *before* paint. Let the first frame finish
+    // before the native browser starts. An explicit action can start sooner.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => launch.connect().catch(noop));
+    });
+    return () => cancelAnimationFrame(frame);
+  },[launch]);
+  return <div ref={editorHost} hidden={!active} style={{position:'relative',flex:1,minHeight:0}}/>;
+}
+
 function BrowserSurface({ tab, active, run, captureForAsk }) {
   const region = useRef(null), [address, setAddress] = useState(tab.url);
   const [provider,setProvider] = useState('parallax');
   const askPage = isAskAddress(tab.url) || (tab.stationAsk && (!!tab.error || tab.authenticationRequired || provider !== 'parallax'));
   const cloud = askPage && provider !== 'parallax';
+  const launch = !tab.askHosted && askLaunch(tab.browserId);
   useEffect(() => setAddress(tab.url), [tab.url]);
   useEffect(() => {
-    if (!active || tab.authenticationRequired || cloud) return;
+    if (!active || tab.authenticationRequired || cloud || launch) return;
     const update = () => { if (!region.current) return; const box = region.current.getBoundingClientRect(); call('browser.bounds', { id: tab.browserId, x: box.x, y: box.y, width: box.width, height: box.height }).catch(noop); };
     const observer = new ResizeObserver(update); observer.observe(region.current); window.addEventListener('resize', update);
     const frame = requestAnimationFrame(update);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', update); call('browser.hide').catch(noop); };
-  }, [active, tab.browserId, tab.authenticationRequired, cloud]);
+  }, [active, tab.browserId, tab.authenticationRequired, cloud, launch]);
   return <div className={askPage && !tab.error && !tab.authenticationRequired ? 'browser-page station-ask-page' : 'browser-page'}>
-    {askPage && <ProviderChat tab={tab} active={active} provider={provider} setProvider={setProvider}/>}
-    {!cloud && <><div className="browser-toolbar"><button aria-label="Back" disabled={!tab.canGoBack} onClick={() => run(() => call('browser.back', { id: tab.browserId }))}><ArrowLeftIcon /></button><button aria-label="Forward" disabled={!tab.canGoForward} onClick={() => run(() => call('browser.forward', { id: tab.browserId }))}><ArrowRightIcon /></button><button aria-label="Reload" onClick={() => run(() => call('browser.reload', { id: tab.browserId }))}><ArrowPathIcon /></button><button aria-label="Add screenshot to Ask Parallax" title="Add a screenshot of this tab to Ask Parallax" disabled={!active || tab.loading || tab.authenticationRequired || !!tab.error} onClick={() => captureForAsk(tab)}><CameraIcon /></button><button aria-label="Open current page in default browser" title="Open in default browser" onClick={() => run(() => call('browser.external', { id: tab.browserId }))}><ArrowTopRightOnSquareIcon /></button><form onSubmit={event => { event.preventDefault(); run(() => call('browser.navigate', { id: tab.browserId, url: address })); }}><input aria-label="Browser address" value={address} onChange={event => setAddress(event.target.value)} /></form></div>{tab.error && <div className="station-notice">This page could not load: {tab.error}</div>}{tab.authenticationRequired ? <div className="browser-auth-pending"><Empty title="Continue in your browser" action={<><Button icon={ArrowTopRightOnSquareIcon} onClick={() => run(() => call('browser.external', { id: tab.browserId }))}>Open in browser</Button><Button quiet icon={ArrowPathIcon} onClick={() => run(() => call('browser.navigate', { id: tab.browserId, url: tab.url }))}>Try this tab again</Button></>}>Sign-in opened in your default browser. This tab can reopen when an app session is available.</Empty></div> : <div className="browser-region" ref={region} />}</>}
+    {askPage && <ProviderChat tab={tab} active={active} provider={provider} setProvider={setProvider} launch={launch}/>}
+    {launch && <FirstComposer launch={launch} active={active && !cloud}/>}
+    {!cloud && !launch && <><div className="browser-toolbar"><button aria-label="Back" disabled={!tab.canGoBack} onClick={() => run(() => call('browser.back', { id: tab.browserId }))}><ArrowLeftIcon /></button><button aria-label="Forward" disabled={!tab.canGoForward} onClick={() => run(() => call('browser.forward', { id: tab.browserId }))}><ArrowRightIcon /></button><button aria-label="Reload" onClick={() => run(() => call('browser.reload', { id: tab.browserId }))}><ArrowPathIcon /></button><button aria-label="Add screenshot to Ask Parallax" title="Add a screenshot of this tab to Ask Parallax" disabled={!active || tab.loading || tab.authenticationRequired || !!tab.error} onClick={() => captureForAsk(tab)}><CameraIcon /></button><button aria-label="Open current page in default browser" title="Open in default browser" onClick={() => run(() => call('browser.external', { id: tab.browserId }))}><ArrowTopRightOnSquareIcon /></button><form onSubmit={event => { event.preventDefault(); run(() => call('browser.navigate', { id: tab.browserId, url: address })); }}><input aria-label="Browser address" value={address} onChange={event => setAddress(event.target.value)} /></form></div>{tab.error && <div className="station-notice">This page could not load: {tab.error}</div>}{tab.authenticationRequired ? <div className="browser-auth-pending"><Empty title="Continue in your browser" action={<><Button icon={ArrowTopRightOnSquareIcon} onClick={() => run(() => call('browser.external', { id: tab.browserId }))}>Open in browser</Button><Button quiet icon={ArrowPathIcon} onClick={() => run(() => call('browser.navigate', { id: tab.browserId, url: tab.url }))}>Try this tab again</Button></>}>Sign-in opened in your default browser. This tab can reopen when an app session is available.</Empty></div> : <div className="browser-region" ref={region} />}</>}
   </div>;
 }
 createRoot(document.getElementById('root')).render(<App />);

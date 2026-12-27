@@ -16,6 +16,8 @@ Pins, recency, reviewed-event markers and organization selection use the existin
 
 Open **Ask Parallax** or press **Ctrl+J** to start a personal chat. You can also type a question into Home and press Enter to move it into the composer. Home still filters workstreams while you type. HTTPS addresses and slash commands keep their existing behavior.
 
+Station opens the first composer locally. Start typing, paste a screenshot or choose a provider while the workspace connects. Opening Ask never submits a draft. If you press **Send** before the connection is ready, **Cancel** or switch tabs to stop the pending send and keep the draft. Station asks before discarding a draft when you close the tab.
+
 Paste a screenshot with **Ctrl+V** on Home or in chat, drag an image onto chat, or choose **Attach image**. The camera in a browser tab captures only its visible page. Review the preview, then press **Enter** to send or **Shift+Enter** for another line. Each message accepts one PNG, JPEG or WebP up to 32 MB. Station resizes large images to fit 3200 pixels and 6 MB.
 
 ### Choose where to send a message
@@ -51,7 +53,11 @@ See [Slipstream routing decisions](../docs/slipstream-routing.md) for the implem
 
 **Recent** reopens personal messages. **New chat** clears the active context. Guest results expire after 24 hours. **Tools & account** opens the photo editor, Business workspace and account controls. **Private resources only** restricts routing. The routing details show which resources processed the request. Screenshot questions use extracted text unless the router has a configured vision resource.
 
+When you send to Parallax, open **Recent** or **Tools & account**, or move the chat into a new window, Station transfers your draft and privacy choice to the isolated Ask page. Only **Send** submits a message. If a transfer fails, the local draft remains available. Check **Recent** before retrying an unconfirmed delivery.
+
 The packaged chat client runs in the isolated Ask page at `https://my.parallax.link/station/ask` with its existing session. Older deployments receive up to four recent exchanges within the 6000-character request limit. With server-side threads, the client sends a parent message ID and the router supplies up to six recent exchanges. Reopening a message can show up to 24 earlier turns. Prior images are not reattached automatically.
+
+Run `Parallax.Station.exe --check-ask-startup <empty-evidence-directory>` for an offline check. It holds the workspace connection open while the editor accepts keyboard input and a synthetic PNG. It tests cancellation, private delivery exactly once to a local fixture and moving the conversation to another window. `ask-startup.json` records time to focus, animation frames and first confirmed input in milliseconds. No provider keys are needed.
 
 The opt-in `--check-live-ask <evidence-directory>` check uses an isolated guest profile. It submits the built-in photo sample, a synthetic screenshot and a follow-up to the live router. It requires a working private text resource and OCR. It also checks provider selection and private draft isolation without sending cloud requests. The Windows smoke test uses simulated provider responses and removes its temporary synthetic credentials.
 
@@ -95,7 +101,7 @@ Stage this directory on Windows, then run:
 & '.\build.ps1' -Restart -SmokeTest -Run
 ```
 
-The development build uses .NET 8 Windows desktop targeting Windows 10 version 2004 (build 19041) or newer, Evergreen WebView2 and the pinned WebView2 SDK. Shell and app surfaces use WebView2CompositionControl so WPF can compose app pixels above the shell. It is a framework-dependent executable, not yet an installer. Production runtime support, signing, updates and installation remain release work.
+The development build uses .NET 8 Windows desktop targeting Windows 10 version 2004 (build 19041) or newer, Evergreen WebView2 and the pinned WebView2 SDK. The shell and general browser tabs use WebView2CompositionControl. Ask opens a windowed WebView2 in its own region to avoid setting up another composition surface while the user types. It is a framework-dependent executable, not yet an installer. Production runtime support, signing, updates and installation remain release work.
 
 Smoke mode exercises the **actual React UI and native RPC bridge**: Core grid/search/tab preservation; real WSL/CMD execution; explicit WSL toggle; independent sessions; working-directory retention; no-echo input; Ctrl+C; resize; cleanup; project/subtask/workstream API response rendering; human decision dialog; telemetry; browser popup routing; and denial of remote-page access to the shell bridge. A second process checks journal persistence. Evidence is written to `artifacts\evidence` with isolated profiles and synthetic contract data; fixtures never appear in normal operation.
 

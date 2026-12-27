@@ -9,7 +9,7 @@ using StationWebView = Microsoft.Web.WebView2.Wpf.WebView2CompositionControl;
 
 namespace Parallax.Station;
 
-public sealed class StationWebHost : Grid, IDisposable
+public sealed partial class StationWebHost : Grid, IDisposable
 {
     internal const string Address = "https://station-shell.invalid/index.html";
     private const string AskAddress = "https://my.parallax.link/station/ask";
@@ -22,6 +22,7 @@ public sealed class StationWebHost : Grid, IDisposable
     private readonly bool isolated;
     private readonly AndroidRemote androidRemote;
     internal Func<string,Task<CoreWebView2Environment>>? TestEnvironmentFactory { get; set; }
+    internal bool TestAskStartup { get; set; }
     internal bool LiveSignInCheck { get; set; }
     internal bool UseSavedBrowserProfileForCheck { get; set; }
     internal object PageFrameMetrics(string id)
@@ -46,7 +47,7 @@ public sealed class StationWebHost : Grid, IDisposable
     }
     internal int BrowserPageCount => pages.Count;
     internal string[] BrowserPageIds => pages.Keys.ToArray();
-    internal CoreWebView2 PageCore(string id) => pages[id].Control.CoreWebView2;
+    internal CoreWebView2 PageCore(string id) => pages[id].Core;
     private readonly Dictionary<string,RemoteView> pages = new();
     private readonly Dictionary<string,Task<CoreWebView2Environment>> environments = new();
     private readonly JsonSerializerOptions json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -136,7 +137,7 @@ public sealed class StationWebHost : Grid, IDisposable
         if (method != "provider.send") throw new InvalidOperationException("Unsupported provider operation.");
         var id = p.GetProperty("id").GetString()!;
         if (!pages.TryGetValue(id,out var page) || page.Workspace != workspace ||
-            (page.RequestedUrl != AskAddress && page.Control.CoreWebView2.Source != AskAddress))
+            (page.RequestedUrl != AskAddress && page.Core.Source != AskAddress))
             throw new InvalidOperationException("Open Ask Parallax in this workspace.");
         var ticket = p.GetProperty("ticket").GetString();
         var payload = await Browser.ExecuteScriptAsync("window.station.takeProviderRequest(" + JsonSerializer.Serialize(ticket) + ")");
@@ -155,7 +156,7 @@ public sealed class StationWebHost : Grid, IDisposable
     // shell initiates sends. The hosted page has no access to the native bridge.
     private static async Task<object> SendPrivate(RemoteView page,string ticket,string payload,Func<bool> current)
     {
-        var core = page.Control.CoreWebView2;
+        var core = page.Core;
         var navigation = page.NavigationId;
         bool Ready() => current() && !page.Checking && !page.AuthenticationRequired &&
             page.NavigationId == navigation && core.Source == AskAddress;
@@ -229,7 +230,7 @@ public sealed class StationWebHost : Grid, IDisposable
             sibling.Close(); throw;
         }
     }
-    private void WireShortcuts(StationWebView control,bool remote,Func<StationWebHost>? currentOwner = null)
+    private void WireShortcuts(UIElement control,bool remote,Func<StationWebHost>? currentOwner = null)
     {
         control.PreviewKeyDown += (_, e) =>
         {
@@ -311,8 +312,10 @@ public sealed class StationWebHost : Grid, IDisposable
                 throw new InvalidOperationException("The workspace changed. Open the app again in the selected workspace.");
             var uri = Runtime.ApplicationAddress(StationServices.ValidateWebAddress(p.GetProperty("url").GetString()!),workspace);
             if (StationServices.IsAuthenticationAddress(uri) || (Runtime.Store.State.BrowserLinkMode == "external" && !(p.TryGetProperty("forceInside",out var force) && force.ValueKind == JsonValueKind.True))) { OpenExternal(uri); return new { external = true }; }
+            if (p.TryGetProperty("askId",out var askId))
+                return await PrepareAsk(askId.GetString()!,uri,workspace);
             string id = Guid.NewGuid().ToString("N"); var view = await CreatePage(id,workspace); view.RequestedUrl = uri.AbsoluteUri;
-            if (!await SharedSignIn(view,uri)) view.Control.CoreWebView2.Navigate(uri.AbsoluteUri); return new { id, url = uri.AbsoluteUri, workspace = view.Workspace,authenticationRequired = view.AuthenticationRequired,favicon=view.Favicon };
+            if (!await SharedSignIn(view,uri)) view.Core.Navigate(uri.AbsoluteUri); return new { id, url = uri.AbsoluteUri, workspace = view.Workspace,authenticationRequired = view.AuthenticationRequired,favicon=view.Favicon };
         }
         if (method == "browser.overlay")
         {
@@ -320,10 +323,22 @@ public sealed class StationWebHost : Grid, IDisposable
             foreach(var candidate in pages.Values) candidate.Control.Visibility = !overlayVisible && ReferenceEquals(activePage,candidate) && !candidate.AuthenticationRequired && !candidate.Checking ? Visibility.Visible : Visibility.Collapsed;
             return new { visible=overlayVisible };
         }
-        if (method == "browser.hide") { HidePages(); return new { hidden = true }; }
+        if (method == "browser.hide")
+        {
+            // Ctrl+J may originate in another native WebView.
+            if (activePage?.Control.IsKeyboardFocusWithin == true) Browser.Focus();
+            HidePages();
+            return new { hidden = true };
+        }
         string key = p.GetProperty("id").GetString()!;
+        if (method == "browser.close" && openingAsk.TryGetValue(key,out var opening) && opening.Workspace == Runtime.ContextKey)
+        {
+            opening.Cancellation.Cancel();
+            // Closing during the gap between two controller attempts is valid.
+            if (!pages.ContainsKey(key)) return new { done = true };
+        }
         if (!pages.TryGetValue(key,out var page) || page.Workspace != Runtime.ContextKey) throw new InvalidOperationException("Browser tab belongs to another organization or is closed.");
-        var core = page.Control.CoreWebView2;
+        var core = page.Core;
         switch (method)
         {
             case "browser.askContext":
@@ -348,7 +363,13 @@ public sealed class StationWebHost : Grid, IDisposable
                     return new { image = "data:image/png;base64," + Convert.ToBase64String(stream.GetBuffer(), 0, (int)stream.Length) };
                 }
             case "browser.askDraft":
-                await ComposeInAsk(page, p);
+                try { await ComposeInAsk(page, p); }
+                catch
+                {
+                    // A partially prepared attachment must never be re-used.
+                    if (p.TryGetProperty("action",out _) && page != activePage) page.FailedAsk = true;
+                    throw;
+                }
                 break;
             case "browser.bounds":
                 HidePages();
@@ -363,7 +384,13 @@ public sealed class StationWebHost : Grid, IDisposable
                 page.Control.Margin = new Thickness(x,y,0,0);
                 page.Control.Width = Math.Max(1/scaleX,right-x);
                 page.Control.Height = Math.Max(1/scaleY,bottom-y);
-                page.Control.Visibility = overlayVisible || page.AuthenticationRequired || page.Checking ? Visibility.Collapsed : Visibility.Visible; activePage = page; return new { shown = !page.AuthenticationRequired };
+                page.Control.Visibility = overlayVisible || page.AuthenticationRequired || page.Checking ? Visibility.Collapsed : Visibility.Visible; activePage = page;
+                if (page.FocusOnShow && page.Control.Visibility == Visibility.Visible)
+                {
+                    page.FocusOnShow = false;
+                    page.Control.Focus();
+                }
+                return new { shown = !page.AuthenticationRequired };
             case "browser.navigate":
                 var next = Runtime.ApplicationAddress(StationServices.ValidateWebAddress(p.GetProperty("url").GetString()!),page.Workspace);
                 if (StationServices.IsAuthenticationAddress(next)) { RequireAuthentication(page,key,next); break; }
@@ -374,14 +401,14 @@ public sealed class StationWebHost : Grid, IDisposable
             case "browser.back": if (core.CanGoBack) core.GoBack(); break;
             case "browser.forward": if (core.CanGoForward) core.GoForward(); break;
             case "browser.reload": core.Reload(); break;
-            case "browser.close": page.AuthCancellation?.Cancel(); Children.Remove(page.Control); page.Control.Dispose(); pages.Remove(key); if (activePage == page) activePage = null; break;
+            case "browser.close": RemovePage(key,page); break;
             default: throw new InvalidOperationException("Unsupported browser action.");
         }
         return new { done = true };
     }
     private async Task ComposeInAsk(RemoteView page, JsonElement parameters)
     {
-        var core = page.Control.CoreWebView2;
+        var core = page.Core;
         for (var i = 0; i < 300 && page.Checking && !page.AuthenticationRequired; i++) await Task.Delay(100);
         if (page.Checking || page.AuthenticationRequired || page.Workspace != Runtime.ContextKey || core.Source != AskAddress)
             throw new InvalidOperationException("Ask Parallax is unavailable. Reopen it and try again.");
@@ -391,6 +418,11 @@ public sealed class StationWebHost : Grid, IDisposable
         var draft = await Browser.ExecuteScriptAsync("window.station.takeAskDraft(" + JsonSerializer.Serialize(ticket) + ")");
         if (draft == "null" || page.Workspace != Runtime.ContextKey || core.Source != AskAddress)
             throw new InvalidOperationException("The Ask draft expired. Try again.");
+        if (parameters.TryGetProperty("action",out var action))
+        {
+            await StartConversation(page,action.GetString()!,draft,ticket!);
+            return;
+        }
         var result = await core.ExecuteScriptAsync(
             "location.href === '" + AskAddress + "' ? document.getElementById('parallax-chat')?.compose(..."+draft+") : null");
         var error = JsonSerializer.Deserialize<string>(result);
@@ -426,7 +458,7 @@ public sealed class StationWebHost : Grid, IDisposable
         page.AuthCancellation = new CancellationTokenSource();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(page.AuthCancellation.Token); timeout.CancelAfter(TimeSpan.FromSeconds(180));
         using var callback = new BrowserAuthCallback();
-        var core=page.Control.CoreWebView2; page.HandoffActive = true;
+        var core=page.Core; page.HandoffActive = true;
         try
         {
             string origin=target.GetLeftPart(UriPartial.Authority);
@@ -475,18 +507,20 @@ public sealed class StationWebHost : Grid, IDisposable
         uri.GetLeftPart(UriPartial.Authority) == "https://my.parallaxweb.services" && uri.AbsolutePath == "/oauth/authorize"
         || FirstPartyOrigins.Contains(uri.GetLeftPart(UriPartial.Authority)) && uri.AbsolutePath.TrimEnd('/') == "/login";
     private static readonly SemaphoreSlim SharedSignInGate = new(1,1);
-    private async Task<bool> SharedSignIn(RemoteView page,Uri destination)
+    private async Task<bool> SharedSignIn(RemoteView page,Uri destination,CancellationToken cancellation = default)
     {
         if ((isolated && !LiveSignInCheck) || !Runtime.SharedSignInAvailable || !FirstPartyOrigins.Contains(destination.GetLeftPart(UriPartial.Authority))) return false;
-        await SharedSignInGate.WaitAsync();
+        await SharedSignInGate.WaitAsync(cancellation);
         const string nexus = "https://my.parallaxweb.services";
-        var core = page.Control.CoreWebView2;
         try
         {
+            cancellation.ThrowIfCancellationRequested();
+            var core = page.Core;
             if (page.Workspace != Runtime.ContextKey || Runtime.Workspace is null) return false;
             page.SharedSession = true;
             string prepare=nexus + "/station/session/start?target=" + Uri.EscapeDataString(destination.AbsoluteUri) + "&subject=" + Runtime.Workspace!.UserId;
-            using var prepareTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            using var prepareTimeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            prepareTimeout.CancelAfter(TimeSpan.FromSeconds(25));
             if(!await NavigateAndWait(core,prepare,()=>core.Navigate(prepare),prepareTimeout.Token))
                 throw new IOException("The shared sign-in navigation did not finish. Open the app again to retry.");
             var landed = new Uri(core.Source);
@@ -497,13 +531,16 @@ public sealed class StationWebHost : Grid, IDisposable
             if (challenge is null || challenge.Length != 64 || challenge.Any(c => !char.IsAsciiLetterOrDigit(c))) throw new InvalidOperationException("The Nexus shared sign-in service needs to be deployed.");
             if (page.Workspace != Runtime.ContextKey) { page.SharedSession = false; return false; }
             SignInTrace?.Invoke("Requesting scoped session ticket");
+            cancellation.ThrowIfCancellationRequested();
             string ticket = await Runtime.SharedSessionTicket(challenge);
+            cancellation.ThrowIfCancellationRequested();
             SignInTrace?.Invoke("Scoped session ticket received");
             page.RequestBody?.Dispose();
             var body = page.RequestBody = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("ticket=" + Uri.EscapeDataString(ticket)));
             var request = core.Environment.CreateWebResourceRequest(nexus + "/station/session/complete","POST",body,"Content-Type: application/x-www-form-urlencoded\r\n");
             page.SharedSession = true;
-            using var completionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var completionTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            completionTimeout.CancelAfter(TimeSpan.FromSeconds(30));
             if (!await NavigateAndWait(core,nexus + "/station/session/complete",() => core.NavigateWithWebResourceRequest(request),completionTimeout.Token))
                 throw new InvalidOperationException("Shared sign-in did not complete. Try opening the application again.");
             return true;
@@ -512,6 +549,7 @@ public sealed class StationWebHost : Grid, IDisposable
         {
             SignInTrace?.Invoke("Shared sign-in failure: " + error.ToString());
             page.SharedSession = false;
+            cancellation.ThrowIfCancellationRequested();
             Send(new { type = "notice",message = "Shared app sign-in is not ready: " + error.Message });
             return false;
         }
@@ -521,7 +559,7 @@ public sealed class StationWebHost : Grid, IDisposable
     private static async Task UpdateFavicon(RemoteView page,string id)
     {
         int revision=++page.FaviconRevision;
-        var core=page.Control.CoreWebView2;if(core is null || page.Owner.disposed)return;
+        var core=page.Core;if(core is null || page.Owner.disposed)return;
         string source;
         try{source=core.Source;}catch(Exception error) when(error is InvalidOperationException or System.Runtime.InteropServices.COMException){return;}
         string? data=null;
@@ -549,39 +587,60 @@ public sealed class StationWebHost : Grid, IDisposable
         if(!page.HandoffActive)page.Owner.Send(new { type="browser.state",id,workspace=page.Workspace,favicon=data });
     }
     private static bool InitializationCanceled(Exception error) => error is OperationCanceledException || error.HResult == unchecked((int)0x80004004);
-    private async Task<RemoteView> CreatePage(string id,string workspace)
+    private async Task<RemoteView> CreatePage(string id,string workspace,CancellationToken cancellation = default)
     {
-        try { return await CreatePageOnce(id,workspace); }
-        catch(Exception error) when(!disposed && InitializationCanceled(error))
+        try { return await CreatePageOnce(id,workspace,cancellation); }
+        catch(Exception error) when(!disposed && !cancellation.IsCancellationRequested && InitializationCanceled(error))
         {
             // No navigation or authentication write has happened yet. Retry only
             // controller initialization, never session-ticket exchange or submission.
-            await Task.Delay(100);
-            try { return await CreatePageOnce(id,workspace); }
-            catch(Exception retry) when(InitializationCanceled(retry))
+            await Task.Delay(100,cancellation);
+            try { return await CreatePageOnce(id,workspace,cancellation); }
+            catch(Exception retry) when(!cancellation.IsCancellationRequested && InitializationCanceled(retry))
             { throw new IOException("Station could not initialize the app view. Open the app again to retry.",retry); }
         }
     }
-    private async Task<RemoteView> CreatePageOnce(string id,string workspace)
+    private async Task<RemoteView> CreatePageOnce(string id,string workspace,CancellationToken cancellation)
     {
-        // Composition controllers need a measured visual to initialize. Keep the
-        // initial about:blank frame one pixel and noninteractive, then hide.
-        var control = new StationWebView { Visibility = Visibility.Visible, UseLayoutRounding=true, SnapsToDevicePixels=true, IsHitTestVisible=false, Width=1, Height=1, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        var page = new RemoteView(control,workspace,this); pages[id] = page; Children.Add(control); SetZIndex(control,10);
-        environments.TryGetValue(workspace,out var pending);
+        // Ask has a dedicated region with no WPF content over it. A windowed
+        // WebView avoids creating a composition surface on the input thread.
+        // Keep both types measured but noninteractive until initialization.
+        bool ask = openingAsk.ContainsKey(id);
+        FrameworkElement control = ask ? new WebView2() : new StationWebView();
+        control.UseLayoutRounding = control.SnapsToDevicePixels = true;
+        control.IsHitTestVisible = false;
+        control.Width = control.Height = 1;
+        control.HorizontalAlignment = HorizontalAlignment.Left;
+        control.VerticalAlignment = VerticalAlignment.Top;
+        var page = new RemoteView(control,workspace,this);
+        if (ask) page.RequestedUrl = AskAddress;
+        pages[id] = page;
+        Task<CoreWebView2Environment>? pending = null;
         try
         {
+            if (ask)
+            {
+                // Let input queued by the shell run before native window creation.
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                cancellation.ThrowIfCancellationRequested();
+            }
+            Children.Add(control); SetZIndex(control,10);
+            environments.TryGetValue(workspace,out pending);
             if (pending is null)
             {
                 string profile=Path.Combine(LiveSignInCheck && UseSavedBrowserProfileForCheck ? StationServices.StateDirectory : directory,"workspace-profiles",workspace);
                 environments[workspace] = pending = isolated && TestEnvironmentFactory is not null ? TestEnvironmentFactory(profile) : CoreWebView2Environment.CreateAsync(null,profile);
             }
-            await control.EnsureCoreWebView2Async(await pending);
+            var environment = await pending.WaitAsync(cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            await page.WebView.EnsureCoreWebView2Async(environment);
+            cancellation.ThrowIfCancellationRequested();
             control.Visibility=Visibility.Collapsed;control.IsHitTestVisible=true;
-            var core = control.CoreWebView2;
+            var core = page.Core;
             core.Settings.IsStatusBarEnabled=false;
             WireShortcuts(control,true,() => page.Owner);
             if (isolated) core.SetVirtualHostNameToFolderMapping("station-check.invalid",Path.Combine(directory,"fixture"),CoreWebView2HostResourceAccessKind.DenyCors);
+            if (isolated && TestAskStartup) StationAskStartupChecks.Intercept(core);
             core.NavigationStarting += (_, e) =>
             {
                 page.NavigationId = e.NavigationId;
@@ -639,7 +698,7 @@ public sealed class StationWebHost : Grid, IDisposable
                 if (!page.Owner.overlayVisible && ReferenceEquals(page.Owner.activePage,page)) control.Visibility = Visibility.Visible;
                 page.Owner.Send(new { type = "browser.state",id,workspace,loading = false,error = e.IsSuccess ? null : e.WebErrorStatus.ToString() });
             };
-            core.WindowCloseRequested += (_, _) => Dispatcher.BeginInvoke(new Action(() => { page.Owner.Send(new { type = "browser.closed",id,workspace }); page.Owner.Children.Remove(control); control.Dispose(); page.Owner.pages.Remove(id); }));
+            core.WindowCloseRequested += (_, _) => Dispatcher.BeginInvoke(new Action(() => { page.Owner.Send(new { type = "browser.closed",id,workspace }); page.Owner.Children.Remove(control); page.WebView.Dispose(); page.Owner.pages.Remove(id); }));
             core.NewWindowRequested += async (_, e) =>
             {
                 using var deferral = e.GetDeferral(); e.Handled = true;
@@ -649,7 +708,7 @@ public sealed class StationWebHost : Grid, IDisposable
                     if (e.Uri != "about:blank") StationServices.ValidateWebAddress(e.Uri);
                     if (e.Uri != "about:blank" && StationServices.IsAuthenticationAddress(new Uri(e.Uri))) { page.Owner.OpenExternal(new Uri(e.Uri)); return; }
                     string popupId = Guid.NewGuid().ToString("N"); var popup = await page.Owner.CreatePage(popupId,workspace); popup.RequestedUrl = e.Uri;
-                    e.NewWindow = popup.Control.CoreWebView2;
+                    e.NewWindow = popup.Core;
                     page.Owner.Send(new { type = "browser.opened",id = popupId,workspace,title = "New tab",url = e.Uri });
                 }
                 catch (Exception error) { page.Owner.Send(new { type = "notice",message = error.Message }); }
@@ -659,10 +718,39 @@ public sealed class StationWebHost : Grid, IDisposable
         catch
         {
             if (pending is not null && (pending.IsFaulted || pending.IsCanceled) && environments.TryGetValue(workspace,out var cached) && ReferenceEquals(cached,pending)) environments.Remove(workspace);
-            pages.Remove(id); Children.Remove(control); control.Dispose(); throw;
+            if (pages.TryGetValue(id,out var current) && current == page) RemovePage(id,page);
+            throw;
         }
     }
-    public void Dispose() { if (disposed) return; disposed = true; Runtime.Dispose(); foreach (var page in pages.Values) { page.AuthCancellation?.Cancel(); page.Control.Dispose(); } pages.Clear(); Browser.Dispose(); ready.TrySetCanceled(); }
-    private sealed class RemoteView(StationWebView control,string workspace,StationWebHost owner)
-    { public StationWebView Control { get; } = control; public string Workspace { get; } = workspace; public StationWebHost Owner = owner; public MemoryStream? RequestBody; public CancellationTokenSource? AuthCancellation; public bool HandoffActive; public string? Favicon; public int FaviconRevision; public ulong NavigationId; public bool AuthenticationRequired, SharedSession, Checking = true; public string RequestedUrl = "https://example.com/"; }
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        foreach (var pending in openingAsk.Values.ToArray()) pending.Cancellation.Cancel();
+        Runtime.Dispose();
+        foreach (var page in pages.Values)
+        {
+            page.AuthCancellation?.Cancel();
+            page.WebView.Dispose();
+        }
+        pages.Clear();
+        Browser.Dispose();
+        ready.TrySetCanceled();
+    }
+    private sealed class RemoteView(FrameworkElement control,string workspace,StationWebHost owner)
+    {
+        public FrameworkElement Control { get; } = control;
+        public IWebView2 WebView { get; } = (IWebView2)control;
+        public CoreWebView2 Core => WebView.CoreWebView2;
+        public string Workspace { get; } = workspace;
+        public StationWebHost Owner = owner;
+        public MemoryStream? RequestBody;
+        public CancellationTokenSource? AuthCancellation;
+        public bool HandoffActive;
+        public string? Favicon;
+        public int FaviconRevision;
+        public ulong NavigationId;
+        public bool FailedAsk, FocusOnShow, AuthenticationRequired, SharedSession, Checking = true;
+        public string RequestedUrl = "https://example.com/";
+    }
 }

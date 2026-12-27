@@ -18,7 +18,13 @@ internal static class StationAskChecks
         await Wait(shell,"!!document.querySelector('.tab-pane.active .station-ask-page')","Home did not open Ask inside Station.");
         string tab = JsonSerializer.Deserialize<string>(await shell.ExecuteScriptAsync(activeTab))!;
         string pageId = tab["browser:".Length..];
+        await Wait(shell,"!!document.querySelector('.tab-pane.active .ask-composer')?.shadowRoot.querySelector('textarea:enabled')","The local composer did not open.");
+        await shell.ExecuteScriptAsync("document.querySelector('.tab-pane.active .ask-composer').shadowRoot.querySelector('#tools').click()");
+        await Wait(shell,"!!document.querySelector('.tab-pane.active .station-ask-page .browser-region')","Could not open Tools & account.");
         var page = host.PageCore(pageId);
+        await Wait(page,"document.querySelector('#parallax-chat')?.hidden === true","The Tools action was lost during startup.");
+        await shell.ExecuteScriptAsync("window.station.openAsk()");
+        await Wait(page,"document.querySelector('#parallax-chat')?.hidden === false","The hosted chat did not resume.");
         await Wait(page,"!!document.querySelector('#parallax-chat')?.shadowRoot.querySelector('textarea') && document.fonts.status === 'loaded' && innerWidth > 400 && innerHeight > 300 && !!document.documentElement.style.getPropertyValue('--workspace-width')","The chat composer did not open.");
         await page.ExecuteScriptAsync("""
             const chat = document.querySelector('#parallax-chat').shadowRoot;
