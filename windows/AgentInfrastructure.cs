@@ -12,7 +12,7 @@ internal static class AgentInfrastructure
     private const string Endpoint = "https://pulsar.parallax.link/api/v1/station/infrastructure";
     private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
-        Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 65536
+        Timeout = TimeSpan.FromSeconds(28), MaxResponseContentBufferSize = 65536
     };
     private static string Scope(WorkspaceIdentity workspace) => "Agents/" + workspace.Key;
 
@@ -64,6 +64,8 @@ internal static class AgentInfrastructure
         request.Headers.Add("X-Station-User", workspace.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         request.Headers.Add("X-Station-Team", workspace.TeamId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         using var response = await Http.SendAsync(request);
+        if (response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed)
+            return new { connected = false, refresh_membership = true };
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Pulsar could not confirm infrastructure access.");
         using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
         var root = document.RootElement;

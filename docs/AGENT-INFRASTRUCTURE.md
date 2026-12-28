@@ -13,3 +13,7 @@ The Windows client rechecks Slipstream membership and sends the read token only 
 ## Workstream placement
 
 Select a Slipstream workstream and use **Check placement** to inspect its home, model, eligible workers or the current blocker. This uses the existing Slipstream session and requires `GET workstreams/{id}/agent/placement` on that deployment. An unavailable endpoint affects only this lookup. A candidate represents observed eligibility. Only a worker claim establishes execution.
+
+## Expired membership
+
+A request to refresh Nexus membership in Pulsar or standalone Tapestry refers to that product's signed-in workspace. Refresh it there, then choose **Refresh** in Station. Each host can use a dedicated Nexus membership check for unattended operation. Keep those service credentials on their respective servers. Station only needs its workspace read token.

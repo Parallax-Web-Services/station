@@ -98,6 +98,7 @@ export default function AgentFabrics({ workspace, workstreams }) {
       <div className="af-context" role="status">
         {!key ? 'Connect a workspace to see agent capabilities.' : error || (!feed ? 'Reading agent capacity…' :
           feed.expired ? 'Snapshot expired. Refresh to see current capacity.' :
+          feed.refresh_membership ? 'Open this workspace in Pulsar to refresh Nexus membership, then select Refresh.' :
           !feed.connected ? 'Use Access to connect this workspace’s Pulsar read token.' :
           [workspace.name, 'Observed ' + new Date(feed.observed_at).toLocaleTimeString(), 'No slots reserved'].join(' · '))}
       </div>
