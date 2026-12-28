@@ -48,6 +48,40 @@ function loadRanker() {
   });
 }
 const ranker = loadRanker();
+let path = [];
+const directory = () => globalThis.parallaxRanker?.specialists?.catalog;
+const pathLabel = ids => ids.map(id => directory()?.find(x => x.id===id)?.name).join(' → ');
+const specialistReasons = {
+  private:'Private request. No product referral.',
+  attachment:'The text specialist router skips attachments.',
+  followup:'Continue the existing chat. No new referral.',
+  mixed:'Separate the requests to choose a lead specialist for each.',
+  unclear:'Describe the outcome you want before choosing a specialist.',
+  'too-long':'Shorten the request to identify the intended outcome.',
+  cycle:'The requested specialist is already in this chain.',
+  depth:'The chain has reached its handoff limit.',
+  'invalid-path':'Start a fresh chain with a known specialist.',
+  unavailable:'A required specialist or local routing component is unavailable.',
+  'no-match':'No product capability matched. Use the chat preview below.'
+};
+async function loadSpecialists() {
+  await ranker;
+  if (!directory()?.length) return;
+  for (const {id,name,label} of directory()) {
+    const row = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.defaultChecked = true;
+    input.value = id;
+    row.title = label;
+    row.append(input,name);
+    $('directory').append(row);
+  }
+  $('specialist-options').hidden = false;
+  $('specialist-examples').hidden = batch;
+  $('intro').textContent = 'Try Campaign to see which product can lead. Then request help with music or video. Each step stays on this device.';
+}
+loadSpecialists();
 
 for (const {id,name} of defaults) {
   $('generalist').add(new Option(name, id));
@@ -73,7 +107,10 @@ function settings() {
     excluded:models.filter(m => !m.checked).map(m => m.value),
     priority:$('priority').value, generalist:$('generalist').value, override:$('override').value,
     image:$('image').checked, privateOnly:$('private').checked, taskChoice:$('task').value,
-    previous, testAll:local && $('all').checked
+    previous, testAll:local && $('all').checked,
+    specialists:$('specialist-options').hidden ? undefined : {
+      path,available:Array.from($('directory').querySelectorAll('input:checked'), input => input.value)
+    }
   };
 }
 
@@ -89,6 +126,8 @@ function syncOptions() {
   $('task').disabled = options.image || options.privateOnly;
   $('override').disabled = options.privateOnly;
   $('context').hidden = !previous;
+  $('requester').hidden = !path.length;
+  $('requester').firstElementChild.textContent = path.length ? 'Request from ' + pathLabel(path) : '';
   if (previous) $('context').firstElementChild.textContent = 'Previous turn · ' + names.get(previous.model) + ' / ' + previous.task;
 }
 
@@ -128,6 +167,7 @@ function switchMode(next) {
   $('batch').setAttribute('aria-pressed', String(batch));
   $('input-label').textContent = batch ? 'Test set' : 'Test prompt';
   $('examples').hidden = batch;
+  $('specialist-examples').hidden = batch || $('specialist-options').hidden;
   $('suite').textContent = drafts[1].trim() && drafts[1] !== examples.join('\n') ? 'Run my batch' : 'Run all 8';
   $('simulation').open = !batch;
   $('hint').textContent = batch ? 'Ctrl + Enter to run the batch' : 'Enter to run · Shift + Enter for a new line';
@@ -177,6 +217,19 @@ function show(index) {
       $('rows').scrollTop = row.offsetTop;
   }
   showClassifier(classifier);
+  const pick = result.assignment;
+  $('specialist').hidden = !pick;
+  if (pick) {
+    const suggested = pick.status === 'suggest';
+    $('specialist-name').textContent = suggested ? pick.name : 'No referral';
+    $('specialist-capability').textContent = pick.capability || '';
+    $('specialist-reason').textContent = suggested ?
+      (pick.reason === 'task' ? 'Code task · ' : 'Matches the request · ') + pick.label :
+      specialistReasons[pick.reason] || 'No specialist recommendation.';
+    $('specialist-path').textContent = suggested ? pathLabel(pick.path) + ' · Preview only' : '';
+    $('handoff').hidden = !suggested;
+    if (suggested) $('handoff').textContent = 'Request help as ' + pick.name;
+  }
   $('capability').textContent = auto.capability;
   $('destination').textContent = auto.model?.name ?? 'No eligible destination';
   $('destination').classList.toggle('warn', !auto.model);
@@ -186,9 +239,11 @@ function show(index) {
   $('path').textContent = source + (ranking.used ? ' · ' + count + (count === 1 ? ' eligible model' : ' eligible models') : '');
   $('rank-warning').hidden = !local || (ranking.available && (!ranking.candidates || ranking.used));
   $('baseline').textContent = 'Rules alone · ' + rules.capability + ' → ' + (rules.model?.name ?? 'No destination');
-  $('announcement').textContent = [$('position').textContent, $('classification').textContent, $('destination').textContent].join(' ');
+  $('announcement').textContent = [$('position').textContent, $('classification').textContent,
+    pick?.name, $('destination').textContent].filter(Boolean).join(' ');
   $('previous').hidden = !auto.model;
   $('previous').onclick = () => {
+    path = [];
     previous = {task:auto.task, model:auto.model.id};
     $('task').value = $('override').value = '';
     $('image').checked = false;
@@ -217,11 +272,12 @@ function showBatch(cases) {
   const deferrals = local ? ' · ' + deferred + ' abstained' : '';
   const timings = warm ? '\n' + warm + ' warm · Median ' + ms(median) + ' · p95 ' + ms(p95) : '';
   $('stats').textContent = count + (count === 1 ? ' case' : ' cases') + checks + deferrals + timings;
-  results.forEach(({actual,auto,expected,passed,classifier}, i) => {
+  results.forEach(({actual,auto,expected,passed,classifier,assignment}, i) => {
     const row = document.createElement('button');
     const status = passed === true ? 'Pass' : passed === false ? 'Expected ' + expected : expected ? 'Unchecked' : '';
     for (const value of [String(i+1).padStart(2,'0'), cases[i].text,
-      (actual ?? (classifier.status === 'absent' ? auto.task : classifier.status)) + ' → ' + (auto.model?.name ?? 'No destination'),
+      (assignment?.name ? assignment.name + ' · ' : '') +
+        (actual ?? (classifier.status === 'absent' ? auto.task : classifier.status)) + ' → ' + (auto.model?.name ?? 'No destination'),
       [status, classifier.ms == null ? '' : ms(classifier.ms)].filter(Boolean).join(' · ')]) {
       const cell = document.createElement('span');
       cell.textContent = value;
@@ -240,7 +296,6 @@ async function run() {
   if (batch) $('simulation').open = false;
   const token = {};
   active = token;
-  const options = settings();
   busy(true);
   try {
     const cases = parseCases(editor.value, batch);
@@ -249,6 +304,7 @@ async function run() {
     $('status').textContent = 'Checking locally…';
     rank = await ranker;
     if (active !== token) return;
+    const options = settings();
     for (const item of cases) {
       if (batch) $('status').textContent = `Testing ${results.length+1} of ${cases.length}…`;
       const result = await inspectRoute(item, options, probe, rank);
@@ -298,9 +354,10 @@ $('restart').onclick = unload;
 $('reset').onclick = () => {
   stop();
   previous = undefined;
+  path = [];
   for (const input of $('options').querySelectorAll('input')) input.checked = input.defaultChecked;
   for (const select of $('options').querySelectorAll('select')) select.selectedIndex = 0;
-  $('advanced').open = $('trace').open = $('entire').checked = false;
+  $('advanced').open = $('specialist-options').open = $('trace').open = $('entire').checked = false;
   drafts = ['', ''];
   editor.value = '';
   editor.removeAttribute('style');
@@ -319,6 +376,24 @@ function refreshPreview() {
   show(selected);
 }
 $('options').onchange = refreshPreview;
+$('root').onclick = () => {
+  path = [];
+  editor.placeholder = batch ? 'Paste one prompt per line…' : 'Type or paste a prompt to see where it would go…';
+  refreshPreview();
+};
+$('handoff').onclick = () => {
+  const pick = results[selected]?.assignment;
+  if (active || pick?.status !== 'suggest') return;
+  path = pick.path;
+  previous = undefined;
+  $('task').value = $('override').value = '';
+  syncOptions();
+  switchMode(false);
+  editor.value = '';
+  editor.placeholder = 'What does ' + pick.name + ' need help with?';
+  clear();
+  editor.focus();
+};
 $('entire').onchange = showTrace;
 $('forget').onclick = () => { previous = undefined; refreshPreview(); };
 $('single').onclick = () => switchMode(false);
@@ -341,9 +416,9 @@ $('suite').onclick = () => {
   if (!editor.value.trim()) $('load').click();
   run();
 };
-for (const button of document.querySelectorAll('[data-example]')) {
+for (const button of document.querySelectorAll('[data-example],[data-request]')) {
   button.onclick = () => {
-    editor.value = examples[button.dataset.example].replace(/^\[\w+\] /,'');
+    editor.value = button.dataset.request || examples[button.dataset.example].replace(/^\[\w+\] /,'');
     run();
   };
 }

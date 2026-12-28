@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpIcon, KeyIcon, PaperClipIcon, XMarkIcon } from '@heroicons/react/20/solid';
 import { call } from './bridge';
 import { reviewExchanges, providerHistory } from './provider-context.mjs';
-import { decide, enabledModels, modelsFor, providers, retentionNotice, routerInput, tasks, textTasks } from './slipstream-v1.mjs';
+import { decide, enabledModels, modelsFor, productAdvice, providers, retentionNotice, routerInput, tasks, textTasks } from './slipstream-v1.mjs';
 import { timing } from './route-observations.mjs';
 import { useParallaxRouter } from './use-parallax-router.mjs';
 import './provider-chat.css';
@@ -82,7 +82,7 @@ function AutoModels({links,enabled,excluded,change,disabled}) {
   </>;
 }
 
-export default function ProviderChat({tab, active, provider, setProvider, launch}) {
+export default function ProviderChat({tab, active, provider, setProvider, launch, openSpecialist}) {
   const [links,setLinks] = useState({}), [error,setError] = useState('');
   const [text,setText] = useState(''), [image,setImage] = useState('');
   const [history,setHistory] = useState({openai:[],anthropic:[],auto:[]});
@@ -117,6 +117,8 @@ export default function ProviderChat({tab, active, provider, setProvider, launch
   const fallback = generalist || preference.general || 'parallax';
   const decision = auto && decide({...draft,models,preference,override,priority,advice,
     generalist:fallback,rank,observations:adapt ? turns : []});
+  const assignment = active && auto && productAdvice(draft,decision,advice);
+  const openProduct = assignment?.status === 'suggest' && openSpecialist?.(assignment.id);
   const selected = manual[provider] || links[provider]?.model;
   const model = auto ? decision.model : selected ? models.find(m => m.id === selected) : models[0];
   const recipient = model?.provider;
@@ -364,6 +366,12 @@ export default function ProviderChat({tab, active, provider, setProvider, launch
         </article>)}
       </div>}
       <form className="provider-form" onSubmit={submit}>
+        {assignment?.status === 'suggest' && <div className="route-preview product-suggestion">
+          <div aria-live="polite"><strong>Suggested specialist · {assignment.name}</strong>
+            <span>{assignment.label} · {openProduct ? 'Opening the app leaves your draft here.' : 'No launcher in this workspace.'}</span>
+          </div>
+          {openProduct && <button type="button" onClick={openProduct} disabled={locked}>Open {assignment.name}</button>}
+        </div>}
         {auto && <div className="route-preview">
           <div aria-live="polite"><strong>{routing ? 'Checking task on this device…' : decision.evidence[0] + (decision.chosen ? ' · Your choice' : '')}</strong>
             <span>{!ready ? 'Checking linked providers…' : routing ? 'Slipstream v1.0' :

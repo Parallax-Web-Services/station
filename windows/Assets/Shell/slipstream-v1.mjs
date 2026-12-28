@@ -135,6 +135,36 @@ export function routerInput({text,image,privateOnly,previous,taskChoice}) {
   return text.trim();
 }
 
+// This advice is independent of the selected answering model. Never turn a product
+// suggestion into an address, an authorization decision, or a provider request.
+export function productAdvice(draft, decision, advice, {path=[],available=null}={},
+  router=globalThis.parallaxRanker?.specialists) {
+  if (!router?.recommend) return null;
+  const defer = reason => ({status:'defer',reason});
+  const {text,image,privateOnly,previous,taskChoice} = draft;
+  if (privateOnly || decision.locked || decision.task === 'private') return defer('private');
+  if (image) return defer('attachment');
+  if (!text.trim() || advice?.status === 'pending') return null;
+  if (contextualTask(text,false,previous) === 'followup') return defer('followup');
+  if (advice?.status === 'unavailable') return defer('unavailable');
+  // Router Debug can probe text that Auto would skip. Don't use that measurement here.
+  const measured = advice?.status === 'ok' && routerInput({text,image,privateOnly,previous,taskChoice});
+  const signal = measured ? {task:advice.task, source:'model', abstained:advice.abstained, reason:advice.reason}
+    : {task:decision.task, source:'rules', reason:conflictingCommands(text) ? 'mixed' : ''};
+  try {
+    const result = router.recommend(text, signal, {path,available});
+    if (result?.status === 'defer') return defer(result.reason);
+    const item = router.catalog.find(p => p.id === result?.id && p.capability === result.capability);
+    if (!item || result.status !== 'suggest' || !Array.isArray(path) || path.includes(item.id))
+      return defer('unavailable');
+    const chain = [...path,item.id];
+    if (available !== null && (!Array.isArray(available) || chain.some(id => !available.includes(id))))
+      return defer('unavailable');
+    return {status:'suggest',reason:result.reason === 'task' ? 'task' : 'capability',
+      id:item.id,name:item.name,capability:item.capability,label:item.label,path:chain};
+  } catch { return defer('unavailable'); }
+}
+
 export function decide({text,image,models,privateOnly=false,previous,preference={},override='',priority='balanced',advice,
   generalist,observations=[],rank,taskChoice}) {
   const kind = contextualTask(text,image,previous);

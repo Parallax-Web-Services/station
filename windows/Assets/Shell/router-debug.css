@@ -95,6 +95,13 @@ article .row {justify-content:space-between;margin-bottom:10px}
 #capability {color:#ceb9ed;background:#2a2239;padding:1px 7px;border-radius:5px}
 article p {font-size:13px;line-height:1.55;margin-top:6px;color:var(--muted)}
 #reason,#decision-reason {color:#ded8e9}
+#specialist {background:#19242b}
+#specialist .kicker,#specialist-path {color:var(--green)}
+#specialist-capability {color:#cce4e4;font:12px/1.5 Consolas,monospace}
+#specialist-examples,#requester {margin:12px 0 0;font-size:12px;color:var(--muted)}
+#specialist-examples button {font-size:12px;padding:4px 9px}
+#specialist-options {margin:0 0 15px}
+#handoff {margin-top:8px;white-space:normal}
 dl {display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:15px 0 12px}
 dl>div {background:#13101d;border:1px solid #30293d;border-radius:9px;padding:10px 12px}
 dt {color:var(--muted);font-size:12px}

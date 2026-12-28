@@ -36,6 +36,7 @@
             <button id="batch" aria-pressed="false">Batch</button>
           </div>
         </div>
+        <div id="requester" class="row flow" hidden><span></span><button class="link" id="root">Start fresh</button></div>
         <textarea id="prompt" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
           placeholder="Type or paste a prompt to see where it would go…" aria-describedby="hint"></textarea>
         <div id="examples" class="row flow">
@@ -44,6 +45,13 @@
           <button data-example="6">Unclear</button>
           <button data-example="7">Mixed tasks</button>
           <button id="suite" class="link">Run all 8</button>
+        </div>
+        <div id="specialist-examples" class="row flow" hidden>
+          <span>Specialists</span>
+          <button data-request="Plan a campaign for the new Parallax Router demo.">Campaign</button>
+          <button data-request="Build an interactive demo of local routing.">Demo</button>
+          <button data-request="License a track for the launch ad.">Music</button>
+          <button data-request="Edit a vertical video for this campaign.">Video</button>
         </div>
         <div id="format" hidden>
           <div class="row flow">
@@ -98,6 +106,11 @@
           </div>
           <div id="models" class="fields"></div>
         </details>
+        <details id="specialist-options" hidden>
+          <summary>Available specialists</summary>
+          <div id="directory" class="row flow toggles"></div>
+          <p class="note">Simulate availability on this device. No accounts or workspaces are contacted.</p>
+        </details>
         <label id="all-option"><input type="checkbox" id="all" checked>Test text even when Auto skips the classifier</label>
         <p class="note">Provider access and attachments are simulated. No keys or chat history are used.</p>
       </fieldset>
@@ -139,6 +152,13 @@
           <p id="alternatives"></p>
           <p class="note">Similarity measures category fit. Margin is the gap between the two best scores. Neither is a probability.</p>
         </div>
+      </article>
+      <article id="specialist" hidden>
+        <div class="row flow"><span class="kicker">Product specialist</span><span id="specialist-capability"></span></div>
+        <h3 id="specialist-name"></h3>
+        <p id="specialist-reason"></p>
+        <p id="specialist-path"></p>
+        <button class="link" id="handoff" hidden></button>
       </article>
       <article>
         <div class="row flow">
