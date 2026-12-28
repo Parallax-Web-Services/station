@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Parallax Router Debug</title>
+  <link rel="icon" href="favicon.ico">
+  <link rel="stylesheet" href="router-debug.css">
+  <script type="module" src="router-debug.mjs"></script>
+</head>
+<body>
+<header>
+  <div class="wrap row">
+    <img src="assets/parallax-mark.svg" width="35" height="35" alt="Parallax">
+    <h1>Router Debug</h1>
+    <span id="engine" class="pill">Starting…</span>
+    <span class="spacer"></span>
+    <span class="local">
+      <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>
+      On device · No messages sent
+    </span>
+    <button id="reset" title="Clear prompts, results and options, and unload the worker">
+      <svg viewBox="0 0 24 24"><path d="M3 5v6h6M4 10a8 8 0 1 1 1 7"/></svg>Reset
+    </button>
+  </div>
+</header>
+<main class="wrap">
+  <div class="column">
+    <section class="panel composer">
+      <fieldset id="editor" disabled>
+        <div class="row">
+          <h2><label for="prompt" id="input-label">Test prompt</label><span id="batch-title" hidden>Batch results</span></h2>
+          <div class="segmented" role="group" aria-label="Test format">
+            <button id="single" aria-pressed="true">Single</button>
+            <button id="batch" aria-pressed="false">Batch</button>
+          </div>
+        </div>
+        <textarea id="prompt" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
+          placeholder="Type or paste a prompt to see where it would go…" aria-describedby="hint"></textarea>
+        <div id="examples" class="row flow">
+          <span>Try</span>
+          <button data-example="0">Crash report</button>
+          <button data-example="6">Unclear</button>
+          <button data-example="7">Mixed tasks</button>
+          <button id="suite" class="link">Run all 8</button>
+        </div>
+        <div id="format" hidden>
+          <div class="row flow">
+            <span>One per line · Up to 100 prompts</span>
+            <button class="link" id="load">Load examples</button>
+          </div>
+          <details><summary>Optional expected labels</summary>
+            <p>Start a line with <code>[code]</code> and a space to check the classifier. Use
+            <code>general</code> for a positive general-chat match or <code>abstain</code> for a deferral.</p>
+            <p id="labels"></p>
+          </details>
+        </div>
+      </fieldset>
+      <div id="cases" hidden>
+        <p id="stats"></p>
+        <div id="rows" role="group" aria-label="Choose a result"></div>
+      </div>
+      <div class="row controls">
+        <button id="edit" hidden>Edit prompts</button>
+        <span id="hint">Enter to run · Shift + Enter for a new line</span>
+        <button id="run" class="primary" disabled>
+          <svg viewBox="0 0 24 24"><path d="m7 4 12 8-12 8z"/></svg>
+          <span>Run test</span>
+        </button>
+        <button id="stop" hidden>Stop</button>
+      </div>
+      <p id="error" role="alert" hidden></p>
+    </section>
+    <details id="simulation" class="panel" open>
+      <summary>Auto simulation</summary>
+      <fieldset id="options">
+        <div class="row flow toggles">
+          <label><input type="checkbox" id="openai" checked>OpenAI</label>
+          <label><input type="checkbox" id="anthropic" checked>Anthropic</label>
+          <label><input type="checkbox" id="private">Private only</label>
+          <label><input type="checkbox" id="image">Image attached</label>
+        </div>
+        <div class="fields">
+          <label>Priority<select id="priority">
+            <option value="balanced">Task fit</option>
+            <option value="quality">Higher capability</option>
+            <option value="economy">Lower cost</option>
+          </select></label>
+          <label>Generalist<select id="generalist"></select></label>
+        </div>
+        <div id="context" class="row flow" hidden><span></span><button class="link" id="forget">Remove</button></div>
+        <details id="advanced">
+          <summary>Model controls</summary>
+          <div class="fields">
+            <label>Task override<select id="task"><option value="">Detect task</option></select></label>
+            <label>Model override<select id="override"><option value="">Auto</option></select></label>
+          </div>
+          <div id="models" class="fields"></div>
+        </details>
+        <label id="all-option"><input type="checkbox" id="all" checked>Test text even when Auto skips the classifier</label>
+        <p class="note">Provider access and attachments are simulated. No keys or chat history are used.</p>
+      </fieldset>
+    </details>
+  </div>
+  <section id="inspector" class="panel">
+    <div class="row title">
+      <h2>Decision</h2>
+      <span id="position"></span>
+      <span class="spacer"></span>
+      <button id="restart" class="link" hidden>Unload worker</button>
+    </div>
+    <span id="announcement" role="status"></span>
+    <p id="status" role="status">Starting the local debugger…</p>
+    <div id="empty" hidden>
+      <svg viewBox="0 0 144 96" aria-hidden="true">
+        <path d="M25 48h25c25 0 11-29 39-29h24M50 48h63M50 48c25 0 11 29 39 29h24"/>
+        <circle cx="21" cy="48" r="6"/><circle cx="119" cy="19" r="6"/><circle cx="119" cy="48" r="6"/><circle cx="119" cy="77" r="6"/>
+      </svg>
+      <h3>Ready to route</h3>
+      <p id="intro"></p>
+    </div>
+    <div id="result" hidden>
+      <p id="selected" hidden></p>
+      <article>
+        <div class="row flow">
+          <span class="kicker" id="classifier-title">Slipstream v1.0</span>
+          <span class="spacer"></span>
+          <span id="timing"></span>
+        </div>
+        <h3 id="classification"></h3>
+        <p id="reason"></p>
+        <div id="metrics">
+          <dl>
+            <div><dt>Similarity</dt><dd id="similarity"></dd></div>
+            <div><dt>Margin</dt><dd id="margin"></dd></div>
+            <div><dt>Effort</dt><dd id="effort"></dd></div>
+          </dl>
+          <p id="alternatives"></p>
+          <p class="note">Similarity measures category fit. Margin is the gap between the two best scores. Neither is a probability.</p>
+        </div>
+      </article>
+      <article>
+        <div class="row flow">
+          <span class="kicker">Auto preview</span>
+          <span id="capability"></span>
+        </div>
+        <h3 id="destination"></h3>
+        <p id="decision-reason"></p>
+        <p id="path"></p>
+        <p id="baseline"></p>
+        <p id="rank-warning" class="warn" hidden>Ranker unavailable. Auto uses its built-in ranking.</p>
+        <button class="link" id="previous">Use this result for follow-ups</button>
+      </article>
+      <details id="trace">
+        <summary>Decision JSON</summary>
+        <div class="row flow">
+          <span>Prompt text omitted</span>
+          <label id="whole" hidden><input type="checkbox" id="entire">Entire batch</label>
+          <button class="link" id="copy">Copy JSON</button>
+        </div>
+        <pre id="json" tabindex="0"></pre>
+      </details>
+    </div>
+  </section>
+</main>
+</body>
+</html>

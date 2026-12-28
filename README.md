@@ -27,6 +27,10 @@ The executable is written to `artifacts\app\Parallax.Station.exe`. Register the 
 
 The committed shell assets also allow a native-only build with `windows\build.ps1` when Node is unavailable. Rebuild the shell after changing React, shared UI sources, catalog or styling.
 
+## Test routing without signing in
+
+Launch [Router Debug](docs/slipstream-routing.md#router-debug) with `.\artifacts\app\Parallax.Station.exe --router-debug`. It previews Auto decisions locally without opening a workspace or contacting a provider. Public builds run the rules alone. Use `.\windows\register-start-menu.ps1 -RouterDebug` to add a separate Start menu shortcut.
+
 ## Connect
 
 Use **Connect SLIPSTREAM** to open sign-in in your default browser. Paste the one-use device code into Station. Device credentials stay in Windows Credential Manager; remote pages receive no native terminal, credential or operating-system bridge.

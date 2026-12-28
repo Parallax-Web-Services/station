@@ -10,6 +10,32 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e) { activation.Cancel(); base.OnExit(e); }
     private async void OnStartup(object sender, StartupEventArgs e)
     {
+        // Resolve this mode before creating any Station runtime or handling links.
+        if (e.Args.FirstOrDefault() is "--router-debug" or "--check-router-debug")
+        {
+            bool check = e.Args[0] == "--check-router-debug";
+            if (e.Args.Length != (check ? 2 : 1)) { Shutdown(2); return; }
+            try
+            {
+                var debug = new RouterDebugWindow();
+                MainWindow = debug;
+                debug.Show();
+                await debug.StartAsync(check ? Path.GetFullPath(e.Args[1]) : null);
+                if (check) Shutdown(0);
+            }
+            catch (Exception error)
+            {
+                if (check)
+                {
+                    Directory.CreateDirectory(e.Args[1]);
+                    File.WriteAllText(Path.Combine(e.Args[1], "failure.txt"), error.ToString());
+                }
+                else if (MainWindow?.IsVisible == true)
+                    MessageBox.Show(error.Message, "Parallax Router Debug", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(1);
+            }
+            return;
+        }
         if (e.Args.Length == 2 && e.Args[0] == "--check-shared-sign-in")
         {
             try { await LiveSignInChecks.Run(e.Args[1]); Shutdown(0); }
