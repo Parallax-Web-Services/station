@@ -11,6 +11,7 @@ import { resolveProduct } from './app-identity.mjs';
 import RemoteDesktop, { RemoteDesktopIcon } from './RemoteDesktop';
 import BrowserControls from './BrowserControls';
 import ProviderChat, { ProviderKeys, cloudComposer, confirmLeaveChat } from './ProviderChat';
+import AgentFabrics from './AgentFabrics';
 import SlipstreamWorkspace from './SlipstreamWorkspace';
 import { call, subscribe } from './bridge';
 import { startAsk, askLaunch } from './ask-launch.mjs';
@@ -403,7 +404,7 @@ function App() {
       {tab.type === 'workstream' && <Workstream id={tab.resourceId} active={tab.id === active && tab.workspace === context} workspace={workspace} run={run} onVisits={setVisits} openBrowser={openBrowser} openTerminal={() => openPage('terminal', 'Terminal')} onDecision={setDecision} />}
       {tab.type === 'terminal' && <Terminals active={tab.id === active && tab.workspace === context} context={tab.workspace} run={run} />}
       {tab.type === 'remote' && tab.id === active && tab.workspace === context && <RemoteDesktop workspace={context} />}
-      {tab.type === 'machine' && <Infrastructure active={tab.id === active} workspace={workspace} run={run} openBrowser={openBrowser} openTerminal={()=>openPage('terminal','Terminal')} />}
+      {tab.type === 'machine' && <Infrastructure active={tab.id === active} workspace={auth.connected ? workspace : null} workstreams={workstreams} run={run} openBrowser={openBrowser} openTerminal={()=>openPage('terminal','Terminal')} />}
       {tab.type === 'settings' && <div className="station-page"><Heading eyebrow="STATION" title="Settings">Your account, device, and workspace connection.</Heading><section className="surface settings-section"><h2>{auth.user?.name || 'Not connected'}</h2><p>{workspace?.name || 'Connect an authorized organization to resume its work.'}</p><label className="optional-app-setting"><input type="checkbox" aria-label="Show NEXUS for SaaS administration" checked={auth.navigation?.showNexusApp === true} disabled={!auth.connected} onChange={event => { const showNexusApp = event.target.checked; run(async () => { const navigation = await call('navigation.save', { companyGroups: [], hiddenTeams: [], ...auth.navigation, showNexusApp }); setAuth(previous => ({ ...previous, navigation })); }); }} /><span><strong>Show NEXUS</strong><small>For managing identity and customers in your own SaaS. Hidden by default.</small></span></label><Button onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM</Button>{auth.connected && <Button quiet onClick={() => run(async () => { const result = await call('auth.logout'); setAuth(result); setProjects({}); setProjectData({}); setDashboard(null); setWorkstreams([]); selectTab('home'); })}>Disconnect this device</Button>}</section><ProviderKeys workspace={tab.workspace} active={tab.id === active && tab.workspace === context} run={run} /><BrowserControls run={run} openBrowser={openBrowser} /></div>}
       {tab.type === 'browser' && <BrowserSurface tab={tab} captureForAsk={captureForAsk} active={tab.id === active && tab.workspace === context} run={run} />}
     </section>)}</div>
@@ -549,7 +550,7 @@ function TerminalView({ session, active }) {
   useEffect(() => { if (active) requestAnimationFrame(() => { instance.current?.fit.fit(); instance.current?.terminal.focus(); }); }, [active]);
   return <div className={`terminal-view ${active ? 'active' : ''}`} ref={host} data-session={session.id} />;
 }
-function Infrastructure({ active, workspace, run, openBrowser, openTerminal }) {
+function Infrastructure({ active, workspace, workstreams, run, openBrowser, openTerminal }) {
   const [data,setData]=useState(null);
   useEffect(()=>{if(!active)return;const refresh=()=>run(async()=>setData(await call('machine')));refresh();const timer=setInterval(refresh,2000);return()=>clearInterval(timer);},[active]);
   const used=data?(data.totalMemory-data.availableMemory)/1073741824:0,total=data?data.totalMemory/1073741824:0;
@@ -557,6 +558,7 @@ function Infrastructure({ active, workspace, run, openBrowser, openTerminal }) {
     <section className="infrastructure-local"><div className="section-heading"><div><span className="eyebrow">LOCAL HARDWARE</span><h2>{data?.name||'This computer'}</h2></div><Button quiet icon={CommandLineIcon} onClick={openTerminal}>Open terminal</Button></div>
       {data?<><p className="muted">{data.operatingSystem} · {data.processors} logical processors · Local device</p><div className="machine-grid"><section className="surface metric"><span>CPU utilization</span><strong>{data.cpuPercent==null?'Measuring…':`${data.cpuPercent.toFixed(0)}%`}</strong><progress max="100" value={data.cpuPercent||0}/></section><section className="surface metric"><span>Memory</span><strong>{used.toFixed(1)} <small>/ {total.toFixed(1)} GiB</small></strong><progress max="100" value={100*used/total}/></section></div></>:<p className="muted">Reading this device…</p>}
     </section>
+    {active && <AgentFabrics key={workspace?.key || 'local'} workspace={workspace} workstreams={workstreams} />}
     <section className="infrastructure-services"><div className="section-heading"><h2>Infrastructure services</h2></div><p className="muted">Manage the remote resources authorized for your account through these services.</p><div className="infrastructure-grid">{infrastructureProducts.map(product=><section className="surface infrastructure-card" key={product.key} data-infrastructure={product.key}><header><img src={product.icon} alt=""/><div><h3>{product.name}</h3><span>{product.key==='nebula'?'Networks, clusters, and cloud infrastructure':'Bootstrap, private fabric, and execution runtimes'}</span></div></header><p>{product.key==='nebula'?'Manage networks, connected machines, clusters, and cloud environments.':'Manage machine identities, private fabric membership, and runtime resources.'}</p><Button quiet icon={ArrowUpRightIcon} onClick={()=>openBrowser(product.href,product.name)}>{product.key==='nebula'?'Manage networks and clusters':'Manage fabric and runtimes'}</Button></section>)}</div><p className="fine-print">Remote inventory is managed in the infrastructure services; Station does not yet aggregate it here.</p></section>
   </div>;
 }

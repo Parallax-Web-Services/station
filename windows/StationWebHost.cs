@@ -104,6 +104,10 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 id = message.GetProperty("id").GetString(); string method = message.GetProperty("method").GetString()!; var p = message.GetProperty("params").Clone();
                 object result;
                 if (method == "window.detach") result = await Detach(p);
+                else if (method == "agents.manage") {
+                    var workspace = await Runtime.AgentWorkspace(p);
+                    result = AgentInfrastructure.Manage(Window.GetWindow(this)!, workspace, () => !disposed && Runtime.ContextKey == workspace.Key);
+                }
                 else if (method.StartsWith("provider.",StringComparison.Ordinal)) result = await ProviderAction(method,p);
                 else if (method.StartsWith("desktop.",StringComparison.Ordinal)) result = await RemoteDesktopAction(method,p);
                 else if (method.StartsWith("browser.",StringComparison.Ordinal)) result = await BrowserAction(method,p);

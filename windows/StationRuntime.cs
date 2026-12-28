@@ -230,6 +230,25 @@ public sealed class StationRuntime : IDisposable
                 if (!approvals.Remove(Text(p,"challenge"),out var approval) || approval.Workspace != workspace.Key || approval.Expires < DateTime.UtcNow) throw new InvalidOperationException("This decision expired. Review the task again.");
                 return await Api.WriteAsync($"tasks/{approval.Task}/{approval.Action}",workspace,new { elevated = false });
             }
+            case "agents.infrastructure":
+            case "agents.placement":
+            {
+                var workspace = await AgentWorkspace(p);
+                var session = Api;
+                object result;
+                if (method == "agents.placement")
+                {
+                    long id = Id(p);
+                    var placement = await session.ReadAsync($"workstreams/{id}/agent/placement",workspace);
+                    if (placement.GetProperty("workstream_id").GetInt64() != id)
+                        throw new InvalidOperationException("Workstream identity changed.");
+                    result = placement;
+                }
+                else result = await AgentInfrastructure.Read(workspace);
+                if (disposed || !ReferenceEquals(client,session) || Current(p).Key != workspace.Key)
+                    throw new InvalidOperationException("The active workspace changed.");
+                return result;
+            }
             case "machine":
                 var sample = telemetry.Sample(); return new { name = Environment.MachineName, operatingSystem = Environment.OSVersion.ToString(), processors = Environment.ProcessorCount, sample.CpuPercent, sample.TotalMemory, sample.AvailableMemory, scope = "local" };
             case "terminal.create":
@@ -292,6 +311,15 @@ public sealed class StationRuntime : IDisposable
         SharedSignInAvailable = AdvertisesSharedSignIn(me);
         if (!memberships.TryGetValue(key,out var identity) || me.GetProperty("user").GetProperty("id").GetInt64() != identity.UserId || !me.GetProperty("teams").EnumerateArray().Any(team => team.GetProperty("id").GetInt64() == identity.TeamId))
         { if (Workspace?.Key == key) Workspace = null; throw new ServiceAccessException("Organization access changed. Reconnect before continuing."); }
+    }
+    internal async Task<WorkspaceIdentity> AgentWorkspace(JsonElement p)
+    {
+        var workspace = Current(p);
+        var session = Api;
+        await ValidateMembership(workspace.Key);
+        if (disposed || !ReferenceEquals(client,session) || Current(p).Key != workspace.Key)
+            throw new InvalidOperationException("The active workspace changed.");
+        return workspace;
     }
     private WorkspaceIdentity Current(JsonElement p)
     {
