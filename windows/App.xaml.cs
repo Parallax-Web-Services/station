@@ -63,6 +63,12 @@ public partial class App : Application
             var window = new MainWindow(output); MainWindow = window; window.Show();
             if (output is null)
             {
+                if (e.Args.Length == 0 || target is not null)
+                {
+                    Kontakt = new KontaktWorker(Path.Combine(StationServices.StateDirectory, "Kontakt"),
+                        KontaktInstallation.Default, KontaktInstallation.Inventory);
+                    _ = Kontakt.Act(target is null ? "startup" : "check");
+                }
                 async Task Open(Uri uri)
                 {
                     var selected=Windows.OfType<MainWindow>().FirstOrDefault(w=>w.IsActive) ?? Windows.OfType<MainWindow>().LastOrDefault() ?? window;

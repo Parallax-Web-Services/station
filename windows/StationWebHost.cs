@@ -91,19 +91,21 @@ public sealed partial class StationWebHost : Grid, IDisposable
         core.NavigationStarting += (_, e) => { if (e.Uri != Address) e.Cancel = true; };
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
-        core.WebMessageReceived += async (_, e) =>
+        core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+        core.WebMessageReceived += async (sender, e) =>
         {
             // A remote sub-app is a separate WebView. It can never originate
             // messages on this local-only document's capability bridge.
-            if (disposed || e.Source != Address || e.WebMessageAsJson.Length > 1000000) return;
+            if (disposed || !ReferenceEquals(sender,core) || core.Source != Address || e.Source != Address || e.WebMessageAsJson.Length > 1000000) return;
             string? id = null;
             try
             {
                 using var document = JsonDocument.Parse(e.WebMessageAsJson); var message = document.RootElement;
                 if (message.TryGetProperty("type",out var type) && type.GetString() == "ready") { ready.TrySetResult(true); return; }
                 id = message.GetProperty("id").GetString(); string method = message.GetProperty("method").GetString()!; var p = message.GetProperty("params").Clone();
-                object result;
-                if (method == "window.detach") result = await Detach(p);
+                object? result;
+                if (method.StartsWith("kontakt.", StringComparison.Ordinal)) result = await KontaktAction(method, p);
+                else if (method == "window.detach") result = await Detach(p);
                 else if (method.StartsWith("provider.",StringComparison.Ordinal)) result = await ProviderAction(method,p);
                 else if (method.StartsWith("desktop.",StringComparison.Ordinal)) result = await RemoteDesktopAction(method,p);
                 else if (method.StartsWith("browser.",StringComparison.Ordinal)) result = await BrowserAction(method,p);
@@ -183,7 +185,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
     {
         var tab = p.GetProperty("tab");
         string type = tab.GetProperty("type").GetString()!;
-        if (type == "home" || !new[] { "apps","connect","project","workstream","terminal","remote","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
+        if (type == "home" || !new[] { "apps","connect","project","workstream","terminal","remote","machine","kontakt","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
         string workspace = tab.GetProperty("workspace").GetString()!;
         if (workspace != Runtime.ContextKey) throw new InvalidOperationException("Select the tab's organization before moving it.");
         var source = Window.GetWindow(this)!;

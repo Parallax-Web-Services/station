@@ -14,6 +14,8 @@ internal static class WebShellChecks
     public static async Task Run(MainWindow window,string output)
     {
         var host = window.WebHost!;
+        if (System.Windows.Application.Current is App { Kontakt: not null })
+            throw new InvalidOperationException("A check created a Kontakt manager.");
         foreach (var unavailable in new[] { "{}", "{\"station_sign_in\":{\"available\":false,\"nexus_origin\":\"https://my.parallaxweb.services\"}}", "{\"station_sign_in\":{\"available\":true,\"nexus_origin\":\"https://untrusted.example\"}}" })
             if (StationRuntime.AdvertisesSharedSignIn(JsonSerializer.Deserialize<JsonElement>(unavailable))) throw new InvalidOperationException("Shared sign-in attempted without an advertised trusted capability.");
         if (!StationRuntime.AdvertisesSharedSignIn(JsonSerializer.Deserialize<JsonElement>("{\"station_sign_in\":{\"available\":true,\"nexus_origin\":\"https://my.parallaxweb.services\"}}"))) throw new InvalidOperationException("Advertised shared sign-in was ignored.");
@@ -370,6 +372,13 @@ internal static class WebShellChecks
         await Wait("(()=>{const icon=document.querySelector('.station-tab.selected .tab-favicon').getBoundingClientRect(),strip=document.querySelector('.station-tabstrip').getBoundingClientRect();return icon.left>=strip.left && icon.right<=strip.right})()","The selected favicon was outside the visible tab strip.");
         await Capture("shell-tab-favicon");
         int terminalCount = (await Rpc("terminal.list")).GetArrayLength();
+        int kontaktRequests = host.KontaktRequests;
+        const string start = "chrome.webview.postMessage({id:'untrusted',method:'kontakt.start',params:{}})";
+        await host.PageCore(browserId).ExecuteScriptAsync(start);
+        await Script("(()=>{const frame=document.createElement('iframe');document.body.append(frame);try{frame.contentWindow." + start + "}finally{frame.remove()}})()");
+        await Task.Delay(150);
+        if (host.KontaktRequests != kontaktRequests)
+            throw new InvalidOperationException("A remote page or child frame reached Kontakt controls.");
         int desktopHandoffs = host.ExternalNavigations.Count;
         var request = new { id = "foreign-desktop", method = "desktop.access", @params = new { workspace = host.Runtime.ContextKey, station = true } };
         await host.PageCore(browserId).ExecuteScriptAsync($"chrome.webview.postMessage({JsonSerializer.Serialize(request)})");

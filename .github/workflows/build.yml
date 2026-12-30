@@ -18,6 +18,7 @@ jobs:
       - run: npm run check:source
       - run: npm run test:gateway
       - run: npm run test:desktop
+      - run: dotnet run --project tests/Kontakt -c Release
       - run: npm run build:shell
       - shell: pwsh
         run: ./windows/build.ps1

@@ -18,6 +18,7 @@ public sealed class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(16,13,24));
         WebHost = new StationWebHost(testDirectory,runtime); Content = WebHost;
+        if (testDirectory == null && Application.Current is App app) Closing += app.ClosingStation;
         Closed += (_, _) => WebHost.Dispose();
     }
 }
