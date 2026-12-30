@@ -39,7 +39,7 @@ public partial class App
 
 public sealed partial class StationWebHost
 {
-    private const string Release = "8fdc1ae40c5598ca7aa375b045f948ee4007f191";
+    private const string Release = "cc892f8e6006ee5cbbfda1d7e0df1a9d3a4bffdd";
     private const string Project = "https://gitlab.com/ThetaLabs/unravel/-/";
     internal int KontaktRequests { get; private set; }
 
@@ -85,13 +85,12 @@ public sealed partial class StationWebHost
                     Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
                     return status;
                 case "kontakt.update" when !status.Owned:
-                    var result = await worker.Act("update");
-                    if (result.State == "confirm" && MessageBox.Show(owner,
-                        "The updater found an empty legacy lock directory from before Windows started. Confirm that all workers have stopped and no launcher is starting. Remove only this empty directory and finish the update?",
-                        "Recover legacy worker", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
-                        == MessageBoxResult.Yes)
-                        return await worker.Act("recover");
-                    return result;
+                    return await worker.Act("update", confirmLegacy: () => Dispatcher.Invoke(() =>
+                        !disposed && owner.IsVisible && Browser.CoreWebView2.Source == Address &&
+                        MessageBox.Show(owner,
+                            "The updater found an empty legacy lock directory and no running worker. Remove just this directory and finish the update? Your enrollment, presets and render history will stay in place.",
+                            "Recover Kontakt worker", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+                        == MessageBoxResult.Yes));
             }
         }
         catch { throw new InvalidOperationException("Station could not complete the Kontakt action. Check local access and try again."); }

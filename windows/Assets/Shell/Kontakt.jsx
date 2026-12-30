@@ -23,7 +23,9 @@ const advice = {
   unavailable: 'The update is unavailable. Check the connection to Unravel and try again. Your installation is unchanged.',
   package: 'Station could not verify the update. Ask your installer for a compatible Station release.',
   legacy: 'A legacy lock is blocking startup. Stop all workers before checking whether recovery is safe.',
-  unconfirmed: 'Station cannot verify that the old lock is unused. Finish all work, disable automatic start and restart Windows before trying the update again.',
+  unconfirmed: 'Station could not secure the old lock directory. Check folder permissions, close any open worker files and try again.',
+  interpreter: 'Another Python process is running. Let its work finish and close it normally before trying the update again.',
+  renderGuard: 'A render may still be active. Wait for it to finish. If this persists, ask your installer to check the render lock.',
   confirm: 'Recovery needs your confirmation. Run the update again when every worker has stopped.',
   occupied: 'The old lock directory contains unexpected files. Leave it intact and contact your installer.',
   changed: 'Another Station window selected a different installation. Check again before starting it.',
@@ -36,7 +38,7 @@ const advice = {
   journal: 'The replay journal needs operator review. Keep it intact to prevent duplicate renders.',
   failed: 'The worker exited unexpectedly. Check the local installation before trying again.',
 };
-const upgrade = ['update','unavailable','legacy','confirm','unconfirmed'];
+const upgrade = ['update','unavailable','legacy','confirm','unconfirmed','interpreter','renderGuard'];
 const help = ['package','configuration','journal','authorization','unsupported','occupied','unsafe'];
 const busy = ['checking','draining','stopping','restarting'];
 

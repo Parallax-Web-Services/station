@@ -9,7 +9,7 @@ namespace Parallax.Station;
 internal sealed class KontaktInstallation
 {
     internal const string Release = "FD38ABB6E040921D256ACB5420BEE0422474A7FD050B2BB7F5DA5FA666C003E4";
-    const string Updater = "04AA652B2AE04132FF0481031BB6B2A80C5E6B25F1AD7B9E01C540AA3FFBF354";
+    const string Updater = "7B786D938AE241DDADBB56F91241CEC24D21C1D20D6B94BE2FA3E524416BB4C7";
     const string Patched = "AFFF22C84DE7EE8B94BD48446AAEE2B511DA39E872CC4C1D5880C22EC7194F9D";
     const string Legacy = "E38C12655FD7B65DA3E08E931E44C1301D4636FBB5F419498D88A9616280406D";
 
@@ -97,7 +97,7 @@ internal sealed class KontaktInstallation
 
     // A private distribution can carry the package alongside Station. Otherwise
     // the installed worker requests only the two pinned files from its own server.
-    internal static string Update(string root, bool recover)
+    internal static string Update(string root, Func<bool>? confirmLegacy)
     {
         var staging = Directory.CreateTempSubdirectory("station-kontakt-");
         try
@@ -121,10 +121,21 @@ internal sealed class KontaktInstallation
                 File.WriteAllText(Path.Combine(staging.FullName, name), code);
             }
             var options = Invocation(root, "-I", "-B", Path.Combine(staging.FullName,"update_private_host.py"), "--directory",root);
-            if (recover) options.ArgumentList.Add("--recover-legacy");
+            options.ArgumentList.Add("--prompt-legacy");
+            options.RedirectStandardInput = true;
             using var child = Process.Start(options)!;
-            var stdout = child.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
             var stderr = child.StandardError.ReadToEndAsync();
+            // Keep the same updater and directory handle throughout confirmation.
+            // Only the native dialog can authorize recovery, never a WebView message.
+            using (var input = child.StandardInput)
+            {
+                if (child.StandardOutput.ReadLine() == "confirm-legacy")
+                {
+                    bool approved = confirmLegacy?.Invoke() == true;
+                    input.WriteLine(approved ? "recover" : "cancel");
+                }
+            }
+            var stdout = child.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
             child.WaitForExit();
             Task.WaitAll(stdout, stderr);
             if (child.ExitCode == 0) return Inspect(root);
@@ -132,6 +143,8 @@ internal sealed class KontaktInstallation
             {
                 "Update blocked: confirm" => "confirm",
                 "Update blocked: unconfirmed" => "unconfirmed",
+                "Update blocked: interpreter" => "interpreter",
+                "Update blocked: render" => "renderGuard",
                 "Update blocked: occupied" => "occupied",
                 "Update blocked: busy" => "conflict",
                 "Update blocked: configuration" => "configuration",

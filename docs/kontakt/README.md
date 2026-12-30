@@ -14,7 +14,7 @@ UTC times. **Copy diagnostics** omits the machine name and raw worker output.
 
 ## Installation and upgrades
 
-- **Set up Kontakt** opens the [operator instructions](https://gitlab.com/ThetaLabs/unravel/-/blob/8fdc1ae40c5598ca7aa375b045f948ee4007f191/docs/private-instrument-worker.md).
+- **Set up Kontakt** opens the [operator instructions](https://gitlab.com/ThetaLabs/unravel/-/blob/cc892f8e6006ee5cbbfda1d7e0df1a9d3a4bffdd/docs/private-instrument-worker.md).
   GitLab access may be required. The default is the per-user Unravel
   InstrumentWorker installation. **Locate installation** opens a native
   folder picker. Only confirm a private installation you trust.
@@ -28,9 +28,11 @@ UTC times. **Copy diagnostics** omits the machine name and raw worker output.
   retains enrollment and preset data, and leaves the replay journal alone.
   See the linked operator instructions for rollback.
 - A persistent file lock is normal. Never remove it. An empty legacy directory
-  needs additional verification. Finish all jobs, disable automatic startup,
-  and restart Windows if asked. Only confirm recovery after every copy has
-  stopped. Leave unknown contents, links and storage issues to your operator.
+  needs additional verification. Finish all jobs and stop standalone workers.
+  Choose **Update worker** and confirm removal when prompted. Station holds
+  the directory open while you decide. If another Python process prevents
+  verification, wait for it to finish and retry. Leave unknown contents, links
+  and storage issues to your operator.
 
 ## How updates are delivered
 

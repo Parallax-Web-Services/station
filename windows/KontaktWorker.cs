@@ -87,7 +87,7 @@ internal sealed class KontaktWorker(string settingsDirectory, string defaultRoot
     }
 
     // Only the confirmed native installation picker can supply a path.
-    internal Task<KontaktStatus> Act(string action, string? selection = null) => Task.Run(() =>
+    internal Task<KontaktStatus> Act(string action, string? selection = null, Func<bool>? confirmLegacy = null) => Task.Run(() =>
     {
         lock (gate)
         {
@@ -117,9 +117,9 @@ internal sealed class KontaktWorker(string settingsDirectory, string defaultRoot
                     string active = inventory(settings.Root);
                     if (active != "clear") installed = active;
                 }
-                if ((action is "update" or "recover") && (installed is "update" or "stopped"))
+                if (action == "update" && (installed is "update" or "stopped"))
                 {
-                    installed = KontaktInstallation.Update(settings.Root,action == "recover");
+                    installed = KontaktInstallation.Update(settings.Root, confirmLegacy);
                     if (installed == "stopped") installed = "updated";
                 }
                 Change(installed);
