@@ -26,9 +26,10 @@ internal static class LiveSignInChecks
         foreach(var address in new[]{"https://continuum.ceo/quark","https://continuum.ceo/dashboard"})
         {
             host.SignInTrace("Opening " + address);
-            string name=address.EndsWith("/quark")?"Open Quark":"Open Continuum";
+            string name=address.EndsWith("/quark")?"quark":"continuum";
+            await host.Browser.ExecuteScriptAsync("document.querySelector('.primary-nav button').click()");
             int count=host.BrowserPageCount;
-            await host.Browser.ExecuteScriptAsync("document.querySelector("+JsonSerializer.Serialize(".sidebar-apps button[aria-label='"+name+"']")+").click()");
+            await host.Browser.ExecuteScriptAsync("document.querySelector("+JsonSerializer.Serialize(".home-app-grid button[data-product='"+name+"']")+").click()");
             for(int i=0;i<700;i++)
             {
                 if(host.BrowserPageCount>count && host.IsPageVisible(host.BrowserPageIds.Last()))break;

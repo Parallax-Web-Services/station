@@ -44,7 +44,7 @@ The public source does not grant access to hosted PARALLAX services. Organizatio
 - Context-isolated tabs, pop-out windows, favicons and browser handoff preferences.
 - WSL by default, with Ubuntu presentation, PowerShell and independent terminal tabs.
 - Infrastructure surface for local telemetry and NEBULA/NUCLEUS entry points.
-- [Unravel → Kontakt](docs/kontakt/README.md) for connecting and managing the private Windows worker.
+- [Integrations → Kontakt](docs/kontakt/README.md) for connecting and managing the private Windows worker.
 - Local pins, recency and review markers; encrypted device-local workstream drafts.
 - Existing shared Core application grid and Helm shell, included as auditable source snapshots.
 

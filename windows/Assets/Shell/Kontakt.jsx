@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRightIcon, ClipboardDocumentIcon, ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
+import { ClipboardDocumentIcon, ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
 import { call } from './bridge';
 import './kontakt.css';
 
@@ -42,20 +42,21 @@ const upgrade = ['update','unavailable','legacy','confirm','unconfirmed','interp
 const help = ['package','configuration','journal','authorization','unsupported','occupied','unsafe'];
 const busy = ['checking','draining','stopping','restarting'];
 
-export function useKontakt() {
-  const [status, setStatus] = useState(null);
+function useKontakt(visible) {
+  const [status, setStatus] = useState(undefined);
   const [pending, setPending] = useState('');
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const running = useRef(false);
   useEffect(() => {
+    if (!visible) return;
     let active = true, timer;
     async function refresh() {
       if (!running.current) {
         try {
           const next = await call('kontakt.status');
           if (active) setOffline(false);
-          if (!next) return; // Isolated checks have no manager.
+          if (!next) { if (active) setStatus(null); return; }
           if (active && !running.current) setStatus(last => JSON.stringify(last) === JSON.stringify(next) ? last : next);
         } catch {
           if (active) setOffline(true);
@@ -65,7 +66,7 @@ export function useKontakt() {
     }
     refresh();
     return () => { active = false; clearTimeout(timer); };
-  }, []);
+  }, [visible]);
   async function act(method) {
     if (running.current) return;
     running.current = true;
@@ -78,10 +79,12 @@ export function useKontakt() {
     error: offline ? 'Station could not refresh the worker status. It will check again automatically.' : error };
 }
 
-export function Kontakt({ service, compact, open }) {
+export function Kontakt({ active, openUnravel }) {
   const [copied, setCopied] = useState('');
-  const { status, pending, updating, error, act } = service;
-  if (!status) return null;
+  const { status, pending, updating, error, act } = useKontakt(active);
+  if (!status) return <section className="kontakt-service"><h2>Kontakt on this PC</h2>
+    <p role="status">{error || (status === null ? 'Worker controls are unavailable in this window.' : 'Checking the Unravel worker…')}</p>
+  </section>;
   const { state, name, automatic, seconds, events, owned } = status;
   const needsUpdate = upgrade.includes(state);
   const blocked = busy.includes(state);
@@ -99,10 +102,11 @@ export function Kontakt({ service, compact, open }) {
       setCopied('Copied');
     } catch { setCopied('Copy failed'); }
   };
-  return <section aria-label="Unravel Kontakt" className={'kontakt-service' + (compact ? ' compact' : '')}>
+  return <section aria-label="Unravel Kontakt" className="kontakt-service">
     <div className="kontakt-main">
       <img src="/assets/unravel-mark.svg" alt="" />
       <div className="kontakt-summary">
+        <span className="eyebrow">{name ? "UNRAVEL · KONTAKT" : "UNRAVEL"}</span>
         <div className="kontakt-title"><h2>{name || 'Kontakt on this PC'}</h2>
           <span role="status" className={'kontakt-state ' + (labels[state] ? state : 'attention')}><i />{caption}</span>
         </div>
@@ -111,28 +115,26 @@ export function Kontakt({ service, compact, open }) {
       <div className="kontakt-actions">
         {!blocked && button(action)}
         {!blocked && owned && button(['restart','Restart'], true)}
-        {compact && <button className="kontakt-open" aria-label="Open Kontakt controls" onClick={open}><ChevronRightIcon /></button>}
       </div>
     </div>
     {error && <p role="alert">{error}</p>}
-    {!compact && <>
-      {needsUpdate && <div className="kontakt-upgrade">
-        <h3>Keep your enrollment and presets</h3>
-        <p>Choose Update worker. Station gets the update automatically, verifies it and backs up the current code before installing. You decide when to start the updated worker.</p>
-        <button onClick={() => act('setup')} disabled={pending}>Upgrade and rollback instructions <ArrowTopRightOnSquareIcon /></button>
-      </div>}
-      <div className="kontakt-options">
-        {(automatic || owned || idle) && <label><input type="checkbox" checked={automatic} disabled={pending || state === 'outside'}
-          onChange={event => act(event.target.checked ? 'enable' : 'disable')} />Start with Station</label>}
-        {!owned && state !== 'outside' && button(['locate','Locate installation'],true)}
-        {!owned && (help.includes(state) || state === 'missing' || needsUpdate) && button(['check','Check again'],true)}
-      </div>
-      <details className="kontakt-details">
-        <summary>Details and recent events</summary>
-        <div><h3>Activity on this PC · UTC</h3>{events.map((event,i) => <code key={i}>{event}</code>)}</div>
-        <button className="station-button quiet" onClick={copy}><ClipboardDocumentIcon />Copy diagnostics</button>
-        <span role="status">{copied}</span>
-      </details>
-    </>}
+    {needsUpdate && <div className="kontakt-upgrade">
+      <h3>Keep your enrollment and presets</h3>
+      <p>Choose Update worker. Station gets the update automatically, verifies it and backs up the current code before installing. You decide when to start the updated worker.</p>
+      <button onClick={() => act('setup')} disabled={pending}>Upgrade and rollback instructions <ArrowTopRightOnSquareIcon /></button>
+    </div>}
+    <div className="kontakt-options">
+      {(automatic || owned || idle) && <label><input type="checkbox" checked={automatic} disabled={pending || state === 'outside'}
+        onChange={event => act(event.target.checked ? 'enable' : 'disable')} />Start with Station</label>}
+      {!owned && state !== 'outside' && button(['locate','Locate installation'],true)}
+      {!owned && (help.includes(state) || state === 'missing' || needsUpdate) && button(['check','Check again'],true)}
+      <button className="station-button quiet" onClick={openUnravel}><ArrowTopRightOnSquareIcon />Open Unravel</button>
+    </div>
+    <details className="kontakt-details">
+      <summary>Details and recent events</summary>
+      <div><h3>Activity on this PC · UTC</h3>{events.map((event,i) => <code key={i}>{event}</code>)}</div>
+      <button className="station-button quiet" onClick={copy}><ClipboardDocumentIcon />Copy diagnostics</button>
+      <span role="status">{copied}</span>
+    </details>
   </section>;
 }

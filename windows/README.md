@@ -6,7 +6,7 @@ Station is a native Windows host with a **locally rendered React interface**. He
 
 Open `artifacts\app\Parallax.Station.exe`. Use **Connect** and **Open sign-in in browser** to complete the existing Nexus-backed Slipstream device flow in the default browser. Paste the 60-second one-use code into Station. Native code exchanges it and stores the device token in Windows Credential Manager. Tokens and browser cookies are never exposed to the React application or remote product pages.
 
-Authorized organizations appear as business folders in the sidebar. Expand them to see projects, tasks and nested subtasks. Organization names are displayed without repeating the service address. Project/task details open in tabs; workstreams retain stable server identity independent of those tabs. **Apps** is a persistent grid, not a popup switcher. There is no standalone Files feature.
+Authorized organizations appear as business folders in the sidebar. Expand them to see projects, tasks and nested subtasks. Organization names are displayed without repeating the service address. Project/task details open in tabs; workstreams retain stable server identity independent of those tabs. **Home → Apps** launches your apps. Choose **Browse tools** to search the catalog. The Station header also opens the app switcher from any tab. **Integrations** contains [Kontakt on this PC](../docs/kontakt/README.md). There is no standalone Files feature.
 
 Home consumes real Slipstream workstreams, attention items and execution state. Empty/disconnected states contain no simulated operational activity. Search filters permitted workstreams; commands include `/terminal`, `/machine`, `/connect`, and `/workstream <id>`. Continuum conversation is not connected yet.
 

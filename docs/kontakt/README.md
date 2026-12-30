@@ -1,7 +1,7 @@
 # Kontakt on Windows
 
-Open **Unravel → Kontakt** in the Apps section of Station. Home also shows the
-installed worker. **Start** connects it to Unravel. Wait for **Connected**,
+Open **Integrations** in Station and find **Kontakt** under Unravel.
+**Start** connects it to Unravel. Wait for **Connected**,
 then choose **Check now** in Studio. Select presets and MIDI tracks, queue
 renders and add the audio in Studio. Keep the PC awake during rendering.
 
@@ -14,7 +14,7 @@ UTC times. **Copy diagnostics** omits the machine name and raw worker output.
 
 ## Installation and upgrades
 
-- **Set up Kontakt** opens the [operator instructions](https://gitlab.com/ThetaLabs/unravel/-/blob/cc892f8e6006ee5cbbfda1d7e0df1a9d3a4bffdd/docs/private-instrument-worker.md).
+- **Set up Kontakt** opens the [operator instructions](https://gitlab.com/ThetaLabs/unravel/-/blob/36acfe800554dcd7135bc62a1e9b7fb3847f26ce/docs/private-instrument-worker.md).
   GitLab access may be required. The default is the per-user Unravel
   InstrumentWorker installation. **Locate installation** opens a native
   folder picker. Only confirm a private installation you trust.
@@ -75,7 +75,7 @@ dotnet run --project tests/Kontakt -c Release
 
 The console test uses disposable folders and a fake worker executable. The
 native checks exercise remote WebView and frame isolation without a manager.
-The [connected](connected.png) and [recovery](recovery.png) screenshots show
+The [Home](home.png), [connected](connected.png) and [recovery](recovery.png) screenshots show
 the packaged shell using synthetic status data.
 
 For hardware acceptance use an isolated Studio database, test enrollment,

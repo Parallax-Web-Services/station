@@ -102,7 +102,7 @@ internal static class WebShellChecks
             await Click(".connection-status button","Retry connection");
             await Wait("!document.querySelector('.connection-status') && document.querySelector('.station-statusbar').textContent.includes('Connected workspace')","Startup recovery did not reuse the saved connection.");
         }
-        await Wait("document.querySelectorAll('.sidebar-apps nav button').length===7 && [...document.querySelectorAll('.sidebar-apps img')].every(image => image.naturalWidth>0)","Applications were not directly accessible from the Station sidebar.");
+        await Wait("!document.querySelector('.station-sidebar [data-product],.sidebar-apps,.home-page .kontakt-service') && document.querySelectorAll('.home-app-grid button').length===7 && [...document.querySelectorAll('.home-app-grid img')].every(image => image.naturalWidth>0)","Applications were not directly accessible on Home.");
         await Script("document.querySelector('.station-brand-launcher .parallax-launcher-trigger').click()");
         await Wait("document.querySelectorAll('[role=dialog] .parallax-launcher-card').length===7","The shared web app switcher did not open from the sidebar header.");
         if(contractFixture)
@@ -124,18 +124,18 @@ internal static class WebShellChecks
         var externalPreference=await Rpc("browser.open",new { url="https://station-check.invalid/station-test.html" });
         if(!externalPreference.GetProperty("external").GetBoolean() || host.BrowserPageCount!=modePages)throw new InvalidOperationException("The default-browser preference was ignored.");
         await Rpc("browser.preferences.save",new { linkMode="station" });
-        await Click(".primary-nav button","Apps");
-        await Wait("document.querySelectorAll('.tab-pane.active .parallax-launcher-card').length===7","The persistent Core app grid did not render.");
-        await Wait("!document.querySelector('[data-product=nexus]')","Nexus appeared without opting into SaaS administration.");
-        await Capture("shell-apps");
         if(contractFixture)
         {
-            await Click(".sidebar-apps button","SLIPSTREAM");
+            await Click(".home-app-grid button","SLIPSTREAM");
             await Wait("!!document.querySelector('.tab-pane.active .slipstream-workspace')","Slipstream opened a website instead of its connected operational surface.");
             await Wait("!!document.querySelector('.slipstream-workspace [aria-label=\"SLIPSTREAM workstreams\"] .work-card')","Slipstream did not load the existing workstream connection.");
             if(host.BrowserPageCount!=0)throw new InvalidOperationException("Opening connected Slipstream required a separate browser login.");
-            await Click(".primary-nav button","Apps");
+            await Click(".primary-nav button","HomeCtrl K");
         }
+        await Click(".home-apps .section-heading button","Browse tools");
+        await Wait("document.querySelectorAll('.tab-pane.active .parallax-launcher-card').length===7","The Home tools grid did not render.");
+        await Wait("!document.querySelector('[data-product=nexus]')","Nexus appeared without opting into SaaS administration.");
+        await Capture("shell-apps");
         await Wait("document.querySelector('[data-product=unravel] a')?.href==='https://unravel.tools/dashboard' && document.querySelector('[data-product=unravel] img')?.naturalWidth>0","Unravel app entry or its existing logo was not packaged.");
         if (contractFixture)
         {
@@ -144,14 +144,16 @@ internal static class WebShellChecks
             await Wait("document.querySelector('[data-product=nexus]')!==null","Opting into SaaS administration did not expose Nexus.");
             await Script("document.querySelector('[aria-label=\"Show NEXUS for SaaS administration\"]').click()");
             await Wait("document.querySelector('[data-product=nexus]')===null","Turning off optional Nexus did not hide it.");
-            await Click(".primary-nav button","Apps");
+            await Click(".primary-nav button","HomeCtrl K");
         }
         await Script("document.querySelector('.tab-pane.active .parallax-launcher-search input').focus()");
         await host.Browser.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.insertText","{\"text\":\"Quark\"}");
         await Wait("document.querySelectorAll('.tab-pane.active .parallax-launcher-card').length===1","App grid search failed.");
+        await Click(".primary-nav button","Integrations");
+        await Wait("!!document.querySelector('.tab-pane.active .integrations-page .kontakt-service') && !document.querySelector('.home-page .kontakt-service')","Kontakt must live in Integrations.");
         await Click(".primary-nav button","HomeCtrl K");
-        await Click(".primary-nav button","Apps");
-        await Wait("document.querySelector('.tab-pane.active .parallax-launcher-search input').value==='Quark'","Returning to Apps lost its state.");
+        await Wait("document.querySelector('.tab-pane.active .parallax-launcher-search input').value==='Quark'","Returning to Home lost the tools search.");
+        await Click(".home-apps .section-heading button","Show apps");
         await Click(".sidebar-tools button","TerminalLocal");
         await Wait("!!document.querySelector('.terminal-view.active .xterm')","Web terminal did not open.");
         await Wait("document.querySelector('.tab-pane.active .terminal-session-tabs img')?.naturalWidth>0 && getComputedStyle(document.querySelector('.tab-pane.active .terminal-sessions')).backgroundColor==='rgb(48, 10, 36)'","Ubuntu terminal logo or color scheme did not render.");
@@ -279,7 +281,7 @@ internal static class WebShellChecks
         await Wait("document.querySelector('.tab-pane.active .remote-desktop [role=status]')?.textContent==='Connection cancelled.'", "Device cancellation was not reflected in Station.");
         await Click(".sidebar-tools button","Infrastructure");
         await Wait("!!document.querySelector('.tab-pane.active progress')","Native telemetry did not render in React.");
-        await Wait("document.querySelectorAll('.tab-pane.active [data-infrastructure]').length===2 && !document.querySelector('.sidebar-apps [aria-label=\"Open NEBULA\"]') && !document.querySelector('.sidebar-apps [aria-label=\"Open NUCLEUS\"]')","Infrastructure services were not grouped with hardware.");
+        await Wait("document.querySelectorAll('.tab-pane.active [data-infrastructure]').length===2 && !document.querySelector('.home-apps [aria-label=\"Open NEBULA\"]') && !document.querySelector('.home-apps [aria-label=\"Open NUCLEUS\"]')","Infrastructure services were not grouped with hardware.");
         await Capture("shell-machine");
         File.Copy(Path.Combine(AppContext.BaseDirectory,"Assets","Shell","assets","quark-102.png"),Path.Combine(output,"fixture","favicon.png"),true);
         File.WriteAllText(Path.Combine(output,"fixture","station-test.html"),"<!doctype html><title>Station isolated browser proof</title><link rel=icon type=image/png href=/favicon.png><h1>Separate app surface</h1><div style='position:fixed;left:20%;top:20%;height:10%;width:10%;background:#206ac3'></div>");

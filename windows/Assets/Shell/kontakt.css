@@ -1,9 +1,6 @@
-.kontakt-pair{display:grid;grid-column:1/-1;grid-template-columns:1fr 1fr;gap:3px}
-.sidebar-apps nav .kontakt-nav{color:#dfcdec;background:#ffffff06}
-.sidebar-apps nav .kontakt-nav:is(:hover,[aria-current=page]){border-color:#765a92;background:#31223e}
-.kontakt-nav svg,.kontakt-service button svg{width:15px;height:15px}
+.kontakt-service button svg{width:15px;height:15px}
 .kontakt-service{margin:20px 0;border:1px solid #443151;border-radius:14px;background:linear-gradient(125deg,#24182f,#18111f 72%);padding:24px;color:#ece3f7;container-type:inline-size}
-.kontakt-service.compact{padding:16px 19px;margin:14px 0}
+.kontakt-summary .eyebrow{display:block;font-size:10px;margin-bottom:6px}
 .kontakt-main,.kontakt-title,.kontakt-actions,.kontakt-options,.kontakt-options label,.kontakt-state{display:flex;align-items:center;gap:10px}
 .kontakt-main{gap:16px;flex-wrap:wrap}
 .kontakt-main img{width:46px;height:46px;border-radius:14px;box-shadow:0 0 0 1px #49394f}
@@ -17,7 +14,7 @@
 .kontakt-service p{font-size:12px;line-height:1.65;margin:6px 0 0;color:#beafcf;max-width:65ch}
 .kontakt-service p[role=alert]{color:#ffc89c}
 .kontakt-service button:disabled{opacity:.6;cursor:wait}
-.kontakt-open,.kontakt-upgrade button{background:none;border:none;color:#ccb3ef;cursor:pointer;padding:6px 0}
+.kontakt-upgrade button{background:none;border:none;color:#ccb3ef;cursor:pointer;padding:6px 0}
 .kontakt-options:empty{display:none}
 .kontakt-options,.kontakt-details,.kontakt-upgrade{margin-top:22px;padding-top:18px;border-top:1px solid #3a2c45;font-size:12px;color:#c4b2d5}
 .kontakt-options label{margin-right:auto;cursor:pointer}
@@ -28,5 +25,5 @@
 .kontakt-details h3,.kontakt-upgrade h3{font-size:13px;font-weight:550;color:#e2d3f0;margin:0 0 8px}
 .kontakt-details button{margin-right:10px}
 .kontakt-upgrade button{display:inline-flex;align-items:center;gap:6px;font:inherit;margin:10px 20px 0 0;text-decoration:underline;text-underline-offset:3px}
-.kontakt-upgrade button:hover,.kontakt-open:hover{color:white}
+.kontakt-upgrade button:hover{color:white}
 @container (max-width:540px){.kontakt-actions{flex-basis:100%;margin-left:62px}}

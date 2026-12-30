@@ -39,7 +39,7 @@ public partial class App
 
 public sealed partial class StationWebHost
 {
-    private const string Release = "cc892f8e6006ee5cbbfda1d7e0df1a9d3a4bffdd";
+    private const string Release = "36acfe800554dcd7135bc62a1e9b7fb3847f26ce";
     private const string Project = "https://gitlab.com/ThetaLabs/unravel/-/";
     internal int KontaktRequests { get; private set; }
 

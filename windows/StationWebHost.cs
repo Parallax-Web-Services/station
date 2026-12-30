@@ -185,7 +185,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
     {
         var tab = p.GetProperty("tab");
         string type = tab.GetProperty("type").GetString()!;
-        if (type == "home" || !new[] { "apps","connect","project","workstream","terminal","remote","machine","kontakt","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
+        if (type == "home" || !new[] { "integrations","connect","project","workstream","terminal","remote","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
         string workspace = tab.GetProperty("workspace").GetString()!;
         if (workspace != Runtime.ContextKey) throw new InvalidOperationException("Select the tab's organization before moving it.");
         var source = Window.GetWindow(this)!;

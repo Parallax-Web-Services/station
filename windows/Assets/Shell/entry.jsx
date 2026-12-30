@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
-import { CameraIcon, ChatBubbleOvalLeftEllipsisIcon, ChevronRightIcon, FolderIcon, BuildingOffice2Icon, Squares2X2Icon, CommandLineIcon, ComputerDesktopIcon, Cog6ToothIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon, ArrowPathIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon, CheckIcon, PlayIcon, MapPinIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/20/solid';
+import { CameraIcon, ChatBubbleOvalLeftEllipsisIcon, ChevronRightIcon, FolderIcon, BuildingOffice2Icon, Squares2X2Icon, PuzzlePieceIcon, CommandLineIcon, ComputerDesktopIcon, Cog6ToothIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon, ArrowPathIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon, CheckIcon, PlayIcon, MapPinIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/20/solid';
 import { AppShell } from '@parallax/helm/AppShell';
 import { WorkspaceLauncher } from '@parallax/core/react';
 import '@parallax/core/styles.css';
@@ -15,7 +15,7 @@ import SlipstreamWorkspace from './SlipstreamWorkspace';
 import { call, subscribe } from './bridge';
 import { startAsk, askLaunch } from './ask-launch.mjs';
 import './station.css';
-import { Kontakt, useKontakt } from './Kontakt';
+import { Kontakt } from './Kontakt';
 
 const additionalProducts = brands.map(brand => ({ key: brand.key, name: brand.name, role: brand.role, description: brand.role + '.', accent: brand.accent, icon: '/assets/' + brand.mark.split('/').pop(), href: brand.url, links: [{ id: 'service', label: 'Open ' + brand.name, href: brand.url }] }));
 const products = [...ecosystem.products.map(product => ({ ...product, icon: '/assets/' + product.brand.asset })), ...additionalProducts];
@@ -25,7 +25,6 @@ function isAskAddress(address) {
   catch { return false; }
 }
 function tabProduct(tab) {
-  if (tab.type === 'kontakt') return products.find(product => product.key === 'unravel');
   if (tab.type === 'browser') return isAskAddress(tab.url) ? ask : resolveProduct(products,tab.url);
   if (['project','workstream','connect','slipstream'].includes(tab.type)) return products.find(product => product.key === 'slipstream');
   return null;
@@ -47,7 +46,7 @@ function StationHomeIcon(props) {
 }
 function AppIdentity({ tab }) {
   const product = tabProduct(tab);
-  const local = { home: ['STATION', StationHomeIcon], apps: ['Apps', Squares2X2Icon], terminal: ['Terminal', CommandLineIcon], remote: ['Remote desktop', RemoteDesktopIcon], machine: ['Infrastructure', ComputerDesktopIcon], settings: ['Settings', Cog6ToothIcon] };
+  const local = { home: ['STATION', StationHomeIcon], integrations: ['Integrations', PuzzlePieceIcon], terminal: ['Terminal', CommandLineIcon], remote: ['Remote desktop', RemoteDesktopIcon], machine: ['Infrastructure', ComputerDesktopIcon], settings: ['Settings', Cog6ToothIcon] };
   const [name, Component] = local[tab.type] || ['Browser', ArrowTopRightOnSquareIcon];
   return <span className="active-app-identity" aria-label="Active application">{product ? <img src={product.icon} alt="" /> : <Component aria-hidden="true" />}<strong>{product?.name || name}</strong></span>;
 }
@@ -57,7 +56,7 @@ function TabIcon({tab}) {
   const favicon=tab.type==='browser'&&typeof tab.favicon==='string'&&tab.favicon.startsWith('data:image/png;base64,')?tab.favicon:null;
   const image=[favicon,product?.icon].find(source=>source&&!unavailable.has(source));
   if(image)return <img className="tab-favicon" src={image} alt="" onError={()=>setUnavailable(previous=>new Set([...previous,image]))} />;
-  const Icon={home:StationHomeIcon,terminal:CommandLineIcon,apps:Squares2X2Icon,remote:RemoteDesktopIcon,machine:ComputerDesktopIcon,settings:Cog6ToothIcon,browser:ArrowTopRightOnSquareIcon}[tab.type]||FolderIcon;
+  const Icon={home:StationHomeIcon,terminal:CommandLineIcon,integrations:PuzzlePieceIcon,remote:RemoteDesktopIcon,machine:ComputerDesktopIcon,settings:Cog6ToothIcon,browser:ArrowTopRightOnSquareIcon}[tab.type]||FolderIcon;
   return <Icon aria-hidden="true" />;
 }
 const noop = () => {};
@@ -80,7 +79,7 @@ function Status({ value }) { return <span className={`status status-${value || '
 function Empty({ title, children, action }) { return <div className="empty-state"><div className="empty-symbol"><FolderIcon /></div><h3>{title}</h3>{children && <p>{children}</p>}{action}</div>; }
 function Heading({ eyebrow, title, children, actions }) { return <header className="page-heading"><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{children && <p>{children}</p>}</div>{actions && <div className="heading-actions">{actions}</div>}</header>; }
 function App() {
-  const kontakt = useKontakt();
+  const [showTools, setShowTools] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(() => Math.max(220,Math.min(560,Number(localStorage.getItem('station.sidebar.width')) || 272)));
   const [auth, setAuth] = useState(emptyAuth), [notice, setNotice] = useState(''), [booting, setBooting] = useState(true);
   const [tabs, setTabs] = useState([{ id: 'home', type: 'home', title: 'Home', workspace: 'global' }]), [active, setActive] = useState('home');
@@ -357,7 +356,7 @@ function App() {
     <nav className="primary-nav" aria-label="Station">
       <button className={selected.type === 'home' ? 'current' : ''} onClick={() => selectTab('home')}><StationHomeIcon />Home<span className="shortcut">Ctrl K</span></button>
       <button className={isAskAddress(selected.url) ? 'current' : ''} aria-current={isAskAddress(selected.url) ? 'page' : undefined} disabled={openingAsk} aria-busy={openingAsk} onClick={openAsk}><ChatBubbleOvalLeftEllipsisIcon />{openingAsk ? 'Opening Ask Parallax…' : ask.name}<span className="shortcut">Ctrl J</span></button>
-      <button className={selected.type === 'apps' ? 'current' : ''} onClick={() => openPage('apps', 'Apps')}><Squares2X2Icon />Apps</button>
+      <button className={selected.type === 'integrations' ? 'current' : ''} aria-current={selected.type === 'integrations' ? 'page' : undefined} onClick={() => openPage('integrations', 'Integrations')}><PuzzlePieceIcon />Integrations</button>
     </nav>
     <div className="sidebar-section"><span>PROJECTS</span><button aria-label="Refresh projects" onClick={() => run(() => Promise.all(auth.organizations.map(loadProjects)))}><ArrowPathIcon /></button></div>
     <div className="project-tree" aria-label="Organizations and projects">
@@ -370,22 +369,25 @@ function App() {
       </div>)}
       {!auth.organizations.length && <div className="sidebar-empty"><FolderIcon /><p>{booting ? 'Loading organizations…' : 'Your organizations and projects will appear here.'}</p><button onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM <ArrowUpRightIcon /></button></div>}
     </div>
-    <section className="sidebar-apps" aria-label="Applications"><div className="sidebar-section"><span>APPS</span></div><nav aria-label="Parallax applications">{navigationApps.map(product => {
-      const current = selected.type === 'slipstream' ? product.key === 'slipstream' : selected.type === 'browser' && resolveProduct(products,selected.url)?.key === product.key;
-      const app = <button key={product.key} className={current ? 'current' : ''} aria-label={`Open ${product.name}`} aria-busy={openingApps.has(product.href)} disabled={openingApps.has(product.href)} aria-current={current ? 'page' : undefined} onClick={() => openApplication(product.href,product.name)}><img src={product.icon} alt="" /><span>{openingApps.has(product.href) ? `Opening ${product.name}…` : product.name}</span></button>;
-      if (product.key !== 'unravel' || !kontakt.status) return app;
-      return <div className="kontakt-pair" key={product.key}>{app}
-        <button className="kontakt-nav" aria-label="Unravel → Kontakt" aria-current={selected.type === 'kontakt' ? 'page' : undefined}
-          onClick={() => openPage('kontakt', 'Kontakt')}><ChevronRightIcon />Kontakt</button>
-      </div>;
-    })}</nav></section>
     <div className="sidebar-tools"><button onClick={() => openPage('terminal', 'Terminal')}><CommandLineIcon />Terminal<span>Local</span></button><button aria-current={selected.type === 'remote' ? 'page' : undefined} onClick={() => openPage('remote', 'Remote desktop')}><RemoteDesktopIcon />Remote desktop</button><button onClick={() => openPage('machine', 'Infrastructure')}><ComputerDesktopIcon />Infrastructure</button><button onClick={() => openPage('settings', 'Settings')}><Cog6ToothIcon />Settings</button></div>
     <div role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={220} aria-valuemax={Math.min(560,window.innerWidth-480)} aria-valuenow={sidebarWidth} tabIndex={0} className="sidebar-resize-handle" onDoubleClick={() => setSidebarWidth(272)} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setSidebarWidth(width => Math.max(220,Math.min(560,window.innerWidth-480,width+(event.key === 'ArrowRight' ? 16 : -16)))); } }} onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); event.currentTarget.dataset.dragging='true'; }} onPointerMove={event => { if(event.currentTarget.dataset.dragging==='true') setSidebarWidth(Math.max(220,Math.min(560,window.innerWidth-480,event.clientX))); }} onPointerUp={event => { delete event.currentTarget.dataset.dragging; event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={event => { delete event.currentTarget.dataset.dragging; }} />
     <div className="sidebar-account"><span className="account-avatar">{auth.user?.initials || 'P'}</span><span><strong>{auth.user?.name || 'Your workspace'}</strong><small>{auth.connectionIssue ? 'Offline · saved connection' : auth.connected ? workspace?.name || 'Choose an organization' : 'Connect to get started'}</small></span><i className={auth.connected ? 'online' : ''} /></div>
   </div>;
-  const navigateCommand = event => { if (event.key !== 'Enter' || event.nativeEvent.isComposing) return; event.preventDefault(); const input = query.trim(); if (input.startsWith('https://')) { openBrowser(input,'Browser',{forceInside:true}); } else if (input === '/ask') openAsk(); else if (input === '/terminal') openPage('terminal', 'Terminal'); else if (input === '/remote') openPage('remote', 'Remote desktop'); else if ((input === '/machine' || input === '/infrastructure')) openPage('machine', 'Infrastructure'); else if (input === '/connect') openPage('connect', 'Connect SLIPSTREAM'); else if (input.startsWith('/workstream ') && /^\d+$/.test(input.slice(12))) openWorkstream(Number(input.slice(12))); else if (input && !input.startsWith('/')) composeAsk(input); };
-  const home = <div className={`station-page home-page${auth.connected ? ' returning-home' : ''}`}><div className="home-intro"><img className="home-orbital" src="/assets/parallax-mark.svg" alt="" /><span className="eyebrow">{workspace?.name || 'PARALLAX STATION'}</span><h1>What needs to move forward?</h1><p>One workspace for your people, projects, and continuous work.</p></div><div className="command-input"><MagnifyingGlassIcon /><input ref={searchRef} maxLength={6000} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={navigateCommand} placeholder="Ask Parallax, paste a screenshot, or find work…" aria-label="Workspace search and commands" /><kbd>↵</kbd></div><div className="command-hints"><button className="home-ask-button" disabled={openingAsk} aria-busy={openingAsk} onClick={() => composeAsk(query.trim())}><img src={ask.icon} alt="" />{openingAsk ? 'Opening Ask Parallax…' : ask.name}</button><button onClick={() => openPage('terminal', 'Terminal')}><CommandLineIcon />Open terminal</button><button onClick={() => openPage('apps', 'Apps')}><Squares2X2Icon />Explore apps</button><button onClick={() => openBrowser('https://continuum.ceo/parallax-meetings/', 'Parallax meetings', { forceInside: true })}>Open meetings</button></div>
-    {kontakt.status && !['checking','missing'].includes(kontakt.status.state) && <Kontakt compact service={kontakt} open={() => openPage('kontakt', 'Kontakt')} />}
+  const navigateCommand = event => { if (event.key !== 'Enter' || event.nativeEvent.isComposing) return; event.preventDefault(); const input = query.trim(); if (input.startsWith('https://')) { openBrowser(input,'Browser',{forceInside:true}); } else if (input === '/ask') openAsk(); else if (input === '/terminal') openPage('terminal', 'Terminal'); else if (input === '/integrations') openPage('integrations', 'Integrations'); else if (input === '/remote') openPage('remote', 'Remote desktop'); else if ((input === '/machine' || input === '/infrastructure')) openPage('machine', 'Infrastructure'); else if (input === '/connect') openPage('connect', 'Connect SLIPSTREAM'); else if (input.startsWith('/workstream ') && /^\d+$/.test(input.slice(12))) openWorkstream(Number(input.slice(12))); else if (input && !input.startsWith('/')) composeAsk(input); };
+  const home = <div className={`station-page home-page${auth.connected ? ' returning-home' : ''}`}><div className="home-intro"><img className="home-orbital" src="/assets/parallax-mark.svg" alt="" /><span className="eyebrow">{workspace?.name || 'PARALLAX STATION'}</span><h1>What needs to move forward?</h1><p>One workspace for your people, projects, and continuous work.</p></div><div className="command-input"><MagnifyingGlassIcon /><input ref={searchRef} maxLength={6000} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={navigateCommand} placeholder="Ask Parallax, paste a screenshot, or find work…" aria-label="Workspace search and commands" /><kbd>↵</kbd></div><div className="command-hints"><button className="home-ask-button" disabled={openingAsk} aria-busy={openingAsk} onClick={() => composeAsk(query.trim())}><img src={ask.icon} alt="" />{openingAsk ? 'Opening Ask Parallax…' : ask.name}</button><button onClick={() => openPage('terminal', 'Terminal')}><CommandLineIcon />Open terminal</button><button onClick={() => openBrowser('https://continuum.ceo/parallax-meetings/', 'Parallax meetings', { forceInside: true })}>Open meetings</button></div>
+    <section className="home-apps" aria-label="Applications">
+      <div className="section-heading"><h2>Apps</h2>
+        <button aria-expanded={showTools} aria-controls="home-app-grid" onClick={() => setShowTools(value => !value)}>
+          {showTools ? 'Show apps' : 'Browse tools'}<ChevronRightIcon />
+        </button>
+      </div>
+      <div id="home-app-grid">
+        {showTools ? <WorkspaceLauncher currentProduct="parallax" presentation="inline" additionalProducts={availableProducts} assetBase="/assets" shortcut={false} linkComponent={AppLink} />
+          : <nav className="home-app-grid" aria-label="Parallax applications" style={{'--app-count':navigationApps.length}}>
+            {navigationApps.map(product => <button key={product.key} data-product={product.key} aria-label={`Open ${product.name}`} aria-busy={openingApps.has(product.href)} disabled={openingApps.has(product.href)} onClick={() => openApplication(product.href,product.name)}><img src={product.icon} alt="" /><span>{openingApps.has(product.href) ? `Opening ${product.name}…` : product.name}</span></button>)}
+          </nav>}
+      </div>
+    </section>
     {auth.connectionIssue && <section className="surface connection-status" role="status"><h2>SLIPSTREAM is unavailable</h2><p>{auth.connectionIssue.message}</p><p>Your saved connection is retained. Local tools remain available.</p><Button icon={ArrowPathIcon} disabled={connectionBusy} onClick={retryConnection}>{connectionBusy?'Retrying…':'Retry connection'}</Button></section>}
     {(!workspace || !auth.connected) ? auth.connectionIssue ? null : <div className="welcome-panel"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Your work belongs here.</h2><p>Connect SLIPSTREAM to bring your organizations, projects, tasks, and ongoing work into Station.</p></div><Button icon={ArrowUpRightIcon} onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM</Button></div> : <>
       <div className="section-heading"><h2>Resume work</h2><Button quiet icon={ArrowPathIcon} onClick={() => run(() => refreshHome(workspace))}>Refresh</Button></div>
@@ -405,17 +407,16 @@ function App() {
     {notice && <div className="station-notice" role="status"><ExclamationTriangleIcon /><span>{notice}</span><button aria-label="Dismiss notice" onClick={() => setNotice('')}><XMarkIcon /></button></div>}
     <div className="station-content">{tabs.map(tab => <section role="tabpanel" aria-label={tab.title} key={tab.id} className={`tab-pane ${tab.id === active && (tab.workspace === context || tab.workspace === 'global') ? 'active' : ''}`}>
       {tab.type === 'home' && home}
-      {tab.type === 'apps' && <WorkspaceLauncher currentProduct="parallax" presentation="inline" additionalProducts={availableProducts} assetBase="/assets" shortcut={false} linkComponent={AppLink} />}
       {tab.type === 'slipstream' && <SlipstreamWorkspace active={tab.id === active} workspace={workspace} connected={auth.connected} openConnect={() => openPage('connect','Connect SLIPSTREAM')} openWorkstream={openWorkstream} run={run} onWorkstreams={setWorkstreams} />}
       {tab.type === 'connect' && <Connect origin={auth.origin} run={run} onConnected={data => { setAuth(data); currentRef.current = data.workspace?.key || 'local'; setProjects({}); setProjectData({}); selectTab('home'); }} />}
       {tab.type === 'project' && <Project data={projectData[`${tab.workspace}:${tab.projectId}`]} selectedTask={tab.task} active={tab.id === active && tab.workspace === context} identity={workspace} run={run} refresh={() => loadProject(workspace, tab.projectId)} onSelectTask={task => setTabs(previous => previous.map(item => item.id === tab.id ? { ...item, task } : item))} openWorkstream={openWorkstream} />}
       {tab.type === 'workstream' && <Workstream id={tab.resourceId} active={tab.id === active && tab.workspace === context} workspace={workspace} run={run} onVisits={setVisits} openBrowser={openBrowser} openTerminal={() => openPage('terminal', 'Terminal')} onDecision={setDecision} />}
       {tab.type === 'terminal' && <Terminals active={tab.id === active && tab.workspace === context} context={tab.workspace} run={run} />}
       {tab.type === 'remote' && tab.id === active && tab.workspace === context && <RemoteDesktop workspace={context} />}
-      {tab.type === 'kontakt' && <div className="station-page"><Heading eyebrow="UNRAVEL" title="Kontakt"
-        actions={<Button quiet icon={ArrowUpRightIcon} onClick={() => openApplication('https://unravel.tools/dashboard','UNRAVEL')}>Open Unravel</Button>}>
-        Manage the worker on this Windows PC. Choose presets and render MIDI in Unravel Studio.</Heading>
-        <Kontakt service={kontakt} /></div>}
+      {tab.type === 'integrations' && <div className="station-page integrations-page">
+        <Heading eyebrow="STATION" title="Integrations">Manage connections between your apps and this PC.</Heading>
+        <Kontakt active={tab.id === active} openUnravel={() => openApplication('https://unravel.tools/dashboard','UNRAVEL')} />
+      </div>}
       {tab.type === 'machine' && <Infrastructure active={tab.id === active} workspace={workspace} run={run} openBrowser={openBrowser} openTerminal={()=>openPage('terminal','Terminal')} />}
       {tab.type === 'settings' && <div className="station-page"><Heading eyebrow="STATION" title="Settings">Your account, device, and workspace connection.</Heading><section className="surface settings-section"><h2>{auth.user?.name || 'Not connected'}</h2><p>{workspace?.name || 'Connect an authorized organization to resume its work.'}</p><label className="optional-app-setting"><input type="checkbox" aria-label="Show NEXUS for SaaS administration" checked={auth.navigation?.showNexusApp === true} disabled={!auth.connected} onChange={event => { const showNexusApp = event.target.checked; run(async () => { const navigation = await call('navigation.save', { companyGroups: [], hiddenTeams: [], ...auth.navigation, showNexusApp }); setAuth(previous => ({ ...previous, navigation })); }); }} /><span><strong>Show NEXUS</strong><small>For managing identity and customers in your own SaaS. Hidden by default.</small></span></label><Button onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM</Button>{auth.connected && <Button quiet onClick={() => run(async () => { const result = await call('auth.logout'); setAuth(result); setProjects({}); setProjectData({}); setDashboard(null); setWorkstreams([]); selectTab('home'); })}>Disconnect this device</Button>}</section><ProviderKeys workspace={tab.workspace} active={tab.id === active && tab.workspace === context} run={run} /><BrowserControls run={run} openBrowser={openBrowser} /></div>}
       {tab.type === 'browser' && <BrowserSurface tab={tab} captureForAsk={captureForAsk} active={tab.id === active && tab.workspace === context} run={run} />}
