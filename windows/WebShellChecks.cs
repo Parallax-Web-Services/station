@@ -253,6 +253,16 @@ internal static class WebShellChecks
             throw new InvalidOperationException("Unexpected remote desktop fallback.");
         await Capture("shell-remote-desktop-fallback");
 
+        host.TestBrowserPicker = true;
+        await RejectRemote("desktop.access", new { workspace = host.Runtime.ContextKey, station = false, picker = false }, "browser changed");
+        await Click(".primary-nav button","HomeCtrl K");
+        await Click(".sidebar-tools button","Remote desktop");
+        await Click(".tab-pane.active .remote-desktop button", "Choose another browser");
+        await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Could not request an external browser.");
+        await Wait("document.querySelector('.tab-pane.active .remote-desktop').textContent.includes('Choose browser for support')", "Support still claimed to open in Station.");
+        if (host.ExternalNavigations.Count != remoteLinks + 3 || host.ExternalNavigations.Last().AbsoluteUri != destinations[0])
+            throw new InvalidOperationException("Choosing a browser changed the Remote Desktop destination.");
+
         host.TestBrowserInstalled = true;
         await RejectRemote("desktop.support", new { workspace = host.Runtime.ContextKey, station = false }, "browser changed");
         await Click(".primary-nav button","HomeCtrl K");
@@ -261,7 +271,7 @@ internal static class WebShellChecks
         await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Station could not open access.");
         await Click(".tab-pane.active .remote-desktop button", "Share or enter a code");
         await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Station could not open support.");
-        if (host.BrowserPageCount != remotePages || host.ExternalNavigations.Count != remoteLinks + 2 ||
+        if (host.BrowserPageCount != remotePages || host.ExternalNavigations.Count != remoteLinks + 3 ||
             host.TestBrowserLaunches.Count != 2)
             throw new InvalidOperationException("A packaged Station browser launch escaped its profile.");
         for (int i = 0; i < destinations.Length; i++)
@@ -454,10 +464,34 @@ internal static class WebShellChecks
             if(count.GetArrayLength()!=0) throw new InvalidOperationException("A moved remote app accessed the native bridge.");
         }
         finally { browserWindow.Close(); }
+        await Click(".sidebar-tools button","Settings");
+        await Script("document.querySelector('.windows-default').scrollIntoView({block:'center'})");
+        await Capture("shell-browser-settings");
+        await Click(".tab-pane.active .windows-default button","Use Station as default browser");
+        await Wait("document.querySelector('.windows-default [role=status]')?.textContent.includes('select Parallax Station')","Registration incorrectly claimed to have changed Windows defaults.");
+        await Rpc("browser.preferences.save",new { linkMode="external" });
+        int beforeWeb = host.ExternalNavigations.Count;
+        string proof = "https://station-check.invalid/station-test.html?source=desktop#hello";
+        var initialIds = host.BrowserPageIds;
+        await host.OpenWebLink(new Uri(proof));
+        var webId = host.BrowserPageIds.Except(initialIds).Single();
+        var web = host.PageCore(webId);
+        await Wait("document.querySelector('.tab-pane.active .browser-toolbar input')?.value==='" + proof + "'","Windows links did not open an active Station tab.");
+        for (int i=0; i<120 && !host.IsPageVisible(webId); i++) await Task.Delay(50);
+        if (!host.IsPageVisible(webId) || web.Source != proof || web.Settings.IsWebMessageEnabled || web.Settings.AreHostObjectsAllowed ||
+            web.Environment.UserDataFolder == host.PageCore(popupProof).Environment.UserDataFolder || host.ExternalNavigations.Count != beforeWeb)
+            throw new InvalidOperationException("Windows web links must use an isolated browser profile even with external links enabled.");
+        await Rpc("browser.navigate",new { id=webId, url="http://station-check.invalid/station-test.html" });
+        await Wait("!!document.querySelector('.tab-pane.active .browser-insecure')","An HTTP page lacked a visible warning.");
+        await host.OpenWebLink(new Uri("https://station-check.invalid/authorize"));
+        await host.OpenWebLink(new Uri("https://remotedesktop.google.com/access"));
+        if (host.BrowserPageCount!=initialIds.Length+1 || host.ExternalNavigations.Count!=beforeWeb+2)
+            throw new InvalidOperationException("Sign-in or Remote Desktop opened inside an embedded web profile.");
+        await Rpc("browser.preferences.save",new { linkMode="station" });
         // Preserve the existing independent-process journal acceptance gate.
         var identity = new WorkspaceIdentity("https://station-contract.invalid",41,11,"Test organization A"); var store = new WorkspaceStore(Path.Combine(output,"context-contract"));
         store.State.SelectedWorkspace = identity.Key; var visit = store.Visit(new(identity,"slipstream","workstream",73),"Persistence test workstream"); visit.Pinned = true; visit.SeenEvent = 108; store.Save();
-        File.WriteAllText(Path.Combine(output,"acceptance.json"),JsonSerializer.Serialize(new { kind = "react-station-native-host", nativeWindows = true, webShell = true, runtime = Environment.Version.ToString(), checks = new { helmFrame = true, coreGrid = true, persistentTabs = true, nativePty = true, wslDefault = true, wslToggleAndWindowsProfile = true, powerShellNativeProfile = true, powerShellProcessAndStateSurvivePopout = true, ubuntuProfileArtworkAndTheme = true, commandExecution = true, secretNoEcho = true, ctrlC = true, resize = true, independentSessions = true, workingDirectory = true, cleanup = true, nativeTelemetry = true, remoteBridgeIsolation = true, popupSurfaces = true, terminalPopoutPreservesProcessAndScreen = true, middleClickClosesTab = true, browserPopoutPreservesPageAndIsolation = true, projectAndWorkstreamContract = contractFixture, expandProjectLoadsTasks = contractFixture, legacyProjectTaskRead = contractFixture, startupTlsRecovery = contractFixture, sharedSignInRequiresAdvertisedCapability = true, canceledAppInitializationRecovery = true, overlappingAppNavigationRecovery = true, appPixelsCompositedAboveShell = true, visibleTabScreenshot = true, hiddenTabCaptureRejected = true, sharedHeaderAppSwitcher = true, appSwitcherRestoresBrowser = true, browserSurfacesPixelAligned = true, perMonitorPixelDensity = true, noBrowserLinkStatusFooter = true, pageFaviconsOnTabs = true, infrastructureServiceGrouping = true, loginsOpenInDefaultBrowser = true, browserPreference = true, browserActivationAndPkce = true, slipstreamUsesExistingConnection = contractFixture, nexusOptIn = contractFixture, unravelAppEntry = true, noStandaloneFiles = true } },new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(output,"acceptance.json"),JsonSerializer.Serialize(new { kind = "react-station-native-host", nativeWindows = true, webShell = true, runtime = Environment.Version.ToString(), checks = new { helmFrame = true, coreGrid = true, homeApps = true, integrationsPage = true, windowsWebLinks = true, isolatedWebProfiles = true, persistentTabs = true, nativePty = true, wslDefault = true, wslToggleAndWindowsProfile = true, powerShellNativeProfile = true, powerShellProcessAndStateSurvivePopout = true, ubuntuProfileArtworkAndTheme = true, commandExecution = true, secretNoEcho = true, ctrlC = true, resize = true, independentSessions = true, workingDirectory = true, cleanup = true, nativeTelemetry = true, remoteBridgeIsolation = true, popupSurfaces = true, terminalPopoutPreservesProcessAndScreen = true, middleClickClosesTab = true, browserPopoutPreservesPageAndIsolation = true, projectAndWorkstreamContract = contractFixture, expandProjectLoadsTasks = contractFixture, legacyProjectTaskRead = contractFixture, startupTlsRecovery = contractFixture, sharedSignInRequiresAdvertisedCapability = true, canceledAppInitializationRecovery = true, overlappingAppNavigationRecovery = true, appPixelsCompositedAboveShell = true, visibleTabScreenshot = true, hiddenTabCaptureRejected = true, sharedHeaderAppSwitcher = true, appSwitcherRestoresBrowser = true, browserSurfacesPixelAligned = true, perMonitorPixelDensity = true, noBrowserLinkStatusFooter = true, pageFaviconsOnTabs = true, infrastructureServiceGrouping = true, loginsOpenInDefaultBrowser = true, browserPreference = true, browserActivationAndPkce = true, slipstreamUsesExistingConnection = contractFixture, nexusOptIn = contractFixture, unravelAppEntry = true, noStandaloneFiles = true } },new JsonSerializerOptions { WriteIndented = true }));
         File.WriteAllText(Path.Combine(output,"terminal-powershell.json"),JsonSerializer.Serialize(new { profile = powerShellName, processId = powerShellProcess, sessionId = powerShellSession, nativeProcess = powerShellName == "PowerShell 7" ? "pwsh" : "powershell", history = "SaveNothing", processAndVariablePreservedAfterPopout = true, closedWithTab = true },new JsonSerializerOptions { WriteIndented = true }));
         string failure = Path.Combine(output,"failure.txt"); if (File.Exists(failure)) { Directory.CreateDirectory(Path.Combine(output,"history")); File.Move(failure,Path.Combine(output,"history","failure-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".txt"),true); }
     }

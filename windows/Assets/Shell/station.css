@@ -64,3 +64,9 @@
 @container (max-width:675px){.home-app-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @container (max-width:390px){.home-app-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-height:720px){.home-page:not(.returning-home) .home-orbital{width:46px;height:46px;margin-bottom:10px}.home-intro{margin:0 0 15px}.home-app-grid button{padding:10px 4px;gap:6px}}
+.windows-default{display:flex;align-items:center;flex-wrap:wrap;gap:15px;border-bottom:1px solid var(--station-line);padding:4px 0 20px;margin-bottom:20px}
+.windows-default>div{flex:1 1 290px}
+.windows-default h3{font-size:13px;font-weight:600}
+.windows-default p{margin:6px 0 0;max-width:58ch;line-height:1.6}
+.browser-bookmark summary{font-size:12px;color:#c3abd7;cursor:pointer;width:fit-content}
+.browser-insecure{font-size:11px;color:#ffc48f}

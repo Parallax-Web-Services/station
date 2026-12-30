@@ -81,7 +81,7 @@ public sealed partial class StationWebHost
             throw new InvalidOperationException("Unknown Ask action.");
         var core = page.Core;
         var navigation = page.NavigationId;
-        bool Current() => !disposed && page.Owner == this && page.Workspace == Runtime.ContextKey &&
+        bool Current() => !disposed && !page.WebLink && page.Owner == this && page.Workspace == Runtime.ContextKey &&
             page.NavigationId == navigation && !page.Checking && !page.AuthenticationRequired && core.Source == AskAddress;
         if (!Current()) throw new InvalidOperationException("The Ask session changed.");
         // The script stages the draft first. Image decoding is asynchronous, so

@@ -33,7 +33,7 @@ Launch [Router Debug](docs/slipstream-routing.md#router-debug) with `.\artifacts
 
 ## Connect
 
-Use **Connect SLIPSTREAM** to open sign-in in your default browser. Paste the one-use device code into Station. Device credentials stay in Windows Credential Manager; remote pages receive no native terminal, credential or operating-system bridge.
+Use **Connect SLIPSTREAM** to open sign-in in an external browser. Paste the one-use device code into Station. Device credentials stay in Windows Credential Manager; remote pages receive no native terminal, credential or operating-system bridge.
 
 The public source does not grant access to hosted PARALLAX services. Organizational access and execution permissions are enforced by the connected services. Shared app sign-in requires compatible NEXUS/SLIPSTREAM services; see [the sign-in contract](windows/SHARED-SIGN-IN.md).
 
@@ -41,7 +41,8 @@ The public source does not grant access to hosted PARALLAX services. Organizatio
 
 - Organization folders containing projects, tasks and subtasks exposed by the connected service.
 - Real SLIPSTREAM workstreams, activity, attention items and approval flows.
-- Context-isolated tabs, pop-out windows, favicons and browser handoff preferences.
+- [Home → Apps](docs/kontakt/home.png) with quick launch and searchable tools.
+- Context-isolated tabs, pop-out windows, favicons and [optional Windows default browser support](windows/README.md#browser-preferences-and-returning-pages).
 - WSL by default, with Ubuntu presentation, PowerShell and independent terminal tabs.
 - Infrastructure surface for local telemetry and NEBULA/NUCLEUS entry points.
 - [Integrations → Kontakt](docs/kontakt/README.md) for connecting and managing the private Windows worker.

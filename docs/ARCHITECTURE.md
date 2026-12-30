@@ -36,11 +36,11 @@ A local contract test is not a live cloud execution demonstration. The full defi
 
 ## Subsequent product corrections
 
-The standalone Files feature was removed at the owner's direction: no dock entry, command, file-manager class or shell preview route remains. Workstream resource references and repository inspection remain contextual. **Connect Slipstream** opens device sign-in in the operating system's default browser; Station retains the one-time-code exchange surface. Browser sign-in sessions are not scraped or copied into Station.
+The standalone Files feature was removed at the owner's direction: no dock entry, command, file-manager class or shell preview route remains. Workstream resource references and repository inspection remain contextual. **Connect Slipstream** opens device sign-in in an external browser; Station retains the one-time-code exchange surface. Browser sign-in sessions are not scraped or copied into Station.
 
-The owner subsequently rejected switchers as the Station presentation. App navigation now uses a persistent grid tab with visible columns, product details and tools, and organization contexts use visible cards. Core's shared catalog/component support an opt-in inline presentation; existing web consumers keep their current dialog UI.
+Home contains the app grid. **Browse tools** expands Core's searchable catalog in place. The header switcher remains available across tabs. **Integrations** hosts local connections such as Unravel's Kontakt worker.
 
-Organization navigation subsequently moved to a Codex-like folder hierarchy: Organization → Project → Task → Subtask, with project details alongside it. This uses existing Slipstream projects/tasks and adds a nullable parent-task relation in the shared task table, not a separate Station task database. Workstreams remain durable execution contexts linked to projects/tasks. New task creation records proposed work and never dispatches execution. The app catalog remains a separate persistent grid.
+Organization navigation subsequently moved to a Codex-like folder hierarchy: Organization → Project → Task → Subtask, with project details alongside it. This uses existing Slipstream projects/tasks and adds a nullable parent-task relation in the shared task table, not a separate Station task database. Workstreams remain durable execution contexts linked to projects/tasks. New task creation records proposed work and never dispatches execution.
 
 ## React presentation, 14 November 2026
 

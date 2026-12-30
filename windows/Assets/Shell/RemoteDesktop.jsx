@@ -11,11 +11,12 @@ export default function RemoteDesktop({ workspace }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const [picker, setPicker] = useState(false);
   const [station, setStation] = useState(null);
   useEffect(() => {
     let active = true;
     call('desktop.client', { workspace }).then(
-      result => { if (active) setStation(result.station); },
+      result => { if (active) { setStation(result.station); setPicker(result.picker); } },
       () => { if (active) setError('Could not find a browser for remote desktop.'); },
     );
     return () => { active = false; };
@@ -29,7 +30,7 @@ export default function RemoteDesktop({ workspace }) {
     if (action === 'phones') setDevices(null);
     try {
       if (action === 'access' || action === 'support') {
-        await call('desktop.' + action, { workspace, station });
+        await call('desktop.' + action, { workspace, station, picker });
         return;
       }
       const result = await call('desktop.' + action, id ? { workspace, id } : { workspace });
@@ -57,7 +58,7 @@ export default function RemoteDesktop({ workspace }) {
           <p>Use Chrome Remote Desktop to reach another computer or set up this one for Shuttle.</p>
         </div>
         <button className="station-button" disabled={!!busy || station === null} onClick={() => open('access')}>
-          {station === false ? <>Open in default browser <ArrowUpRightIcon /></> : 'View computers'}
+          {station === false ? <>{picker ? "Choose another browser" : "Open in default browser"} <ArrowUpRightIcon /></> : 'View computers'}
         </button>
       </section>
       <section>
@@ -66,7 +67,7 @@ export default function RemoteDesktop({ workspace }) {
           <p>Help someone with their computer or share yours. Whoever shares grants full control and can stop at any time.</p>
         </div>
         <button className="station-button quiet" disabled={!!busy || station === null} onClick={() => open('support')}>
-          {station === false ? <>Support in default browser <ArrowUpRightIcon /></> : 'Share or enter a code'}
+          {station === false ? <>{picker ? "Choose browser for support" : "Support in default browser"} <ArrowUpRightIcon /></> : 'Share or enter a code'}
         </button>
       </section>
       <section>

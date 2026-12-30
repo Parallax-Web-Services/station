@@ -4,7 +4,7 @@ Station is a native Windows host with a **locally rendered React interface**. He
 
 ## Open and connect
 
-Open `artifacts\app\Parallax.Station.exe`. Use **Connect** and **Open sign-in in browser** to complete the existing Nexus-backed Slipstream device flow in the default browser. Paste the 60-second one-use code into Station. Native code exchanges it and stores the device token in Windows Credential Manager. Tokens and browser cookies are never exposed to the React application or remote product pages.
+Open `artifacts\app\Parallax.Station.exe`. Use **Connect** and **Open sign-in in browser** to complete the existing Nexus-backed Slipstream device flow in an external browser. Paste the 60-second one-use code into Station. Native code exchanges it and stores the device token in Windows Credential Manager. Tokens and browser cookies are never exposed to the React application or remote product pages.
 
 Authorized organizations appear as business folders in the sidebar. Expand them to see projects, tasks and nested subtasks. Organization names are displayed without repeating the service address. Project/task details open in tabs; workstreams retain stable server identity independent of those tabs. **Home → Apps** launches your apps. Choose **Browse tools** to search the catalog. The Station header also opens the app switcher from any tab. **Integrations** contains [Kontakt on this PC](../docs/kontakt/README.md). There is no standalone Files feature.
 
@@ -125,7 +125,7 @@ The top navigation shows the active app's registered icon and name. Shared sign-
 
 ## Login routing and optional administration
 
-Login, registration and authorization routes open in the system default browser. Redirected login pages are cancelled before display, and unauthorized responses or credential forms keep the embedded surface hidden while handing off to the browser. The tab offers Open in browser and an explicit retry. This does not copy a browser session back into Station; shared sessions still require the server integration described above.
+Login, registration and authorization routes open outside the embedded workspace. Redirected login pages are cancelled before display, and unauthorized responses or credential forms keep the embedded surface hidden while handing off to the browser. The tab offers Open in browser and an explicit retry. This does not copy a browser session back into Station; shared sessions still require the server integration described above.
 
 Nexus is hidden from Apps by default. Connected users managing their own SaaS can enable **Settings → Show Nexus**. This is an account-scoped presentation preference; it grants no permissions. Other windows receive the updated preference.
 
@@ -134,9 +134,13 @@ Unravel is registered at `https://unravel.tools/dashboard` with its existing sig
 
 ## Browser preferences and returning pages
 
-Settings → Browser behavior chooses whether ordinary web links open in Station tabs or the Windows default browser. Sign-in remains external. The browser toolbar can send the current page outward, and Settings can open Windows default-app settings. HTTPS addresses pasted into the universal input or the Settings address field can be opened explicitly inside Station.
+To open web links from other Windows applications in Station, run the copy of Station you plan to keep. In [Settings → Browser behavior](../docs/windows-browser.png), select **Use Station as default browser**. This registers the current executable for the current Windows user and opens [Windows Default apps](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings). Choose **Parallax Station** for **HTTP** and **HTTPS**. If the general settings page opens, search for Parallax Station. Windows controls the final choice. You can change either protocol there at any time. Station leaves local files, PDFs and other protocols alone.
 
-Users can explicitly enable the per-user `parallax-station://open?url=...` handler from Settings, then copy the Send to Station bookmark into their browser. It sends only the encoded HTTPS page address. The handler rejects credentials, other schemes, extra actions and oversized payloads. A same-user/session named pipe forwards the address to an existing Station process and waits for its workspace bootstrap before opening a tab. Registration is user-triggered; smoke tests do not modify the user's Windows registry.
+Windows web links open in regular Station tabs, even when outgoing links are set to open externally. These tabs use a separate browser profile per workspace. They have no workspace cookies, shared sign-in, team URL rewriting, Ask scripts or native bridge. HTTP pages show **Not secure**. The app catalog, workspace addresses and bookmark handler still require HTTPS. Link activation does not auto-start the Kontakt worker.
+
+**Open web links from Station in** controls outbound links separately. Sign-in, external toolbar actions and the Chrome Remote Desktop fallback use your existing default browser. When Station itself handles the protocol, choose another browser in the Windows picker. The separate packaged Parallax Chromium browser still takes priority for the Remote desktop page when installed.
+
+Users can explicitly enable the per-user `parallax-station://open?url=...` handler under **Settings → Browser behavior → Send pages from another browser**, then copy the Send to Station bookmark into their browser. It sends only the encoded HTTPS page address. The handler rejects credentials, other schemes, extra actions and oversized payloads. A same-user/session named pipe forwards the address to an existing Station process and waits for its workspace bootstrap before opening a tab. Registration is user-triggered; smoke tests do not modify the user's Windows registry.
 
 Slipstream's primary app entry now opens its API-backed workstream surface using the existing Station connection, not another embedded dashboard login. Its full website and other web-only resources keep their own session requirements.
 

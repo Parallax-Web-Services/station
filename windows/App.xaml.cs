@@ -58,8 +58,9 @@ public partial class App : Application
                 Directory.CreateDirectory(Path.Combine(output,"fixture"));
                 File.WriteAllText(Path.Combine(output,"fixture","station-proof.txt"),"An isolated terminal working-directory fixture.");
             }
-            Uri? target = e.Args.Length==2 && e.Args[0]=="--open-url" ? StationLinks.Parse(e.Args[1]) : null;
-            if(target is not null && await StationLinks.Forward(target)) { Shutdown(0); return; }
+            bool web = e.Args.FirstOrDefault() == "--browser-url";
+            Uri? target = StationLinks.Activation(e.Args);
+            if(target is not null && await StationLinks.Forward(target,web:web)) { Shutdown(0); return; }
             var window = new MainWindow(output); MainWindow = window; window.Show();
             if (output is null)
             {
@@ -69,7 +70,7 @@ public partial class App : Application
                         KontaktInstallation.Default, KontaktInstallation.Inventory);
                     _ = Kontakt.Act(target is null ? "startup" : "check");
                 }
-                async Task Open(Uri uri)
+                async Task Open(Uri uri,bool browsing)
                 {
                     var selected=Windows.OfType<MainWindow>().FirstOrDefault(w=>w.IsActive) ?? Windows.OfType<MainWindow>().LastOrDefault() ?? window;
                     if(selected.WindowState==WindowState.Minimized)selected.WindowState=WindowState.Normal;
@@ -81,10 +82,18 @@ public partial class App : Application
                         await Task.Delay(100);
                     }
                     selected.Activate();
+                    if (browsing) { await selected.WebHost.OpenWebLink(uri); return; }
                     await selected.WebHost.Browser.ExecuteScriptAsync("window.station.openBrowser("+JsonSerializer.Serialize(uri.AbsoluteUri)+",'Browser',{forceInside:true})");
                 }
-                _ = StationLinks.Listen(uri=>Dispatcher.InvokeAsync(()=>Open(uri)).Task.Unwrap(),activation.Token);
-                if(target is not null)await Open(target);
+                async Task Receive(Uri uri, bool browsing)
+                {
+                    try { await Dispatcher.InvokeAsync(()=>Open(uri,browsing)).Task.Unwrap(); }
+                    catch (Exception) when (activation.IsCancellationRequested) { }
+                    catch (Exception) { MessageBox.Show("Station could not open this link. Try again in an active window.", "Parallax Station"); }
+                }
+                _ = StationLinks.Listen(uri=>Receive(uri,false),activation.Token);
+                _ = StationLinks.Listen(uri=>Receive(uri,true),activation.Token,web:true);
+                if(target is not null)await Open(target,web);
                 return;
             }
             if (checkStartup) await StationAskStartupChecks.Run(window.WebHost,output);

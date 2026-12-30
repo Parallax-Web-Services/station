@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Text.Json;
 using System.Windows;
 using Microsoft.Win32;
@@ -82,7 +81,7 @@ public sealed partial class StationWebHost
                     return await worker.Act("locate", picker.FolderName);
                 case "kontakt.setup":
                     string address = Project + "blob/" + Release + "/docs/private-instrument-worker.md";
-                    Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+                    await DefaultBrowser.OpenExternal(new Uri(address));
                     return status;
                 case "kontakt.update" when !status.Owned:
                     return await worker.Act("update", confirmLegacy: () => Dispatcher.Invoke(() =>

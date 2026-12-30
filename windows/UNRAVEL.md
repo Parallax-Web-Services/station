@@ -2,7 +2,7 @@
 
 Station's app catalog opens the real deployed application at `https://unravel.tools/dashboard`. Project arrangement and studio URLs retain the same Unravel app identity, workspace-isolated WebView profile, tab controls, and preserved page state when moved into a separate window. The packaged mark is derived from Unravel's existing `ApplicationLogo.tsx`; its geometry and colors are preserved, with provenance alongside the SVG.
 
-Authentication remains required. Login routes open in the default browser under Station's normal policy; Unravel is not added to the Nexus handoff allowlist without an actual compatible service contract. This shell registration does not deploy the Unravel repository's uncommitted Maestro, arrangement or Kontakt changes and does not establish shared authentication.
+Authentication remains required. Login routes open in an external browser under Station's normal policy; Unravel is not added to the Nexus handoff allowlist without an actual compatible service contract. This shell registration does not deploy the Unravel repository's uncommitted Maestro, arrangement or Kontakt changes and does not establish shared authentication.
 
 The independent Unravel native worker has a verified Windows Kontakt render path. Station does not yet connect project performances to it. There is no instrument-render/project job API in the current read-only recordings contract. No native HTTP listener, public workstation port, remote-page OS bridge, REAPER dependency or executable-path selection has been introduced.
 

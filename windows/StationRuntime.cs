@@ -123,7 +123,7 @@ public sealed class StationRuntime : IDisposable
             case "bootstrap": return await Bootstrap();
             case "auth.open":
                 using (var candidate = new SlipstreamClient(Text(p,"origin")))
-                { Process.Start(new ProcessStartInfo(new Uri(candidate.Origin,"auth/cli").AbsoluteUri) { UseShellExecute = true }); }
+                { await DefaultBrowser.OpenExternal(new Uri(candidate.Origin,"auth/cli")); }
                 return new { opened = true };
             case "auth.exchange":
             {
