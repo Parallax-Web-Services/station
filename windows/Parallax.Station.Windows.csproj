@@ -14,6 +14,7 @@
     <Product>Parallax Station</Product>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="chromium-preview.json" LogicalName="chromium-preview.json" Condition="'$(StationChromiumPreview)' == 'True'" />
     <Compile Remove="DesktopViewHost\**\*.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <EmbeddedResource Include="KontaktFetch.py" LogicalName="KontaktFetch.py" />

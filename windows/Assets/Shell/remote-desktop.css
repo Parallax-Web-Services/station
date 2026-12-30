@@ -44,3 +44,9 @@
   .remote-connections section > button { grid-column: 2; justify-self: start; white-space: normal; }
   .remote-connections ul { grid-column: 1 / -1; }
 }
+
+.remote-browser{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;max-width:980px;margin-bottom:20px;padding:18px 24px;background:#251933;border:1px solid #483059;border-radius:14px}
+.remote-browser h2{font-size:14px;font-weight:600;margin:0}
+.remote-browser p{font-size:12px;color:#bdb0ce;max-width:60ch;margin:6px 0 0;line-height:1.6}
+.remote-browser label{display:flex;align-items:center;gap:8px;color:#d9c7ec;font-size:12px;cursor:pointer}
+.remote-browser input{accent-color:#b99ae9}

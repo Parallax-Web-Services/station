@@ -12,11 +12,13 @@ export default function RemoteDesktop({ workspace }) {
   const [error, setError] = useState('');
 
   const [picker, setPicker] = useState(false);
-  const [station, setStation] = useState(null);
+  const [client, setClient] = useState(null);
+  const [external, setExternal] = useState(false);
+  const useExternal = client === 'external' || external;
   useEffect(() => {
     let active = true;
     call('desktop.client', { workspace }).then(
-      result => { if (active) { setStation(result.station); setPicker(result.picker); } },
+      result => { if (active) { setClient(result.client); setPicker(result.picker); } },
       () => { if (active) setError('Could not find a browser for remote desktop.'); },
     );
     return () => { active = false; };
@@ -30,7 +32,7 @@ export default function RemoteDesktop({ workspace }) {
     if (action === 'phones') setDevices(null);
     try {
       if (action === 'access' || action === 'support') {
-        await call('desktop.' + action, { workspace, station, picker });
+        await call('desktop.' + action, { workspace, client, external, picker });
         return;
       }
       const result = await call('desktop.' + action, id ? { workspace, id } : { workspace });
@@ -51,14 +53,20 @@ export default function RemoteDesktop({ workspace }) {
 
   return <div className="station-page remote-desktop">
     <header className="page-heading"><div><div className="eyebrow">STATION</div><h1>Remote desktop</h1></div></header>
+    {client && client !== 'external' && <div className="remote-browser">
+      <div><h2>{client === 'parallax' ? 'Parallax browser' : 'Chromium preview'}</h2>
+        <p>{external ? 'Use an external browser for access and support.' : 'Computer sessions open in a full browser window with a separate profile for this workspace.'}</p>
+      </div>
+      <label><input type="checkbox" disabled={!!busy} checked={external} onChange={event => setExternal(event.target.checked)} />Use another browser</label>
+    </div>}
     <div className="surface remote-connections">
       <section>
         <ComputerDesktopIcon aria-hidden="true" />
         <div><h2>Your computers</h2>
           <p>Use Chrome Remote Desktop to reach another computer or set up this one for Shuttle.</p>
         </div>
-        <button className="station-button" disabled={!!busy || station === null} onClick={() => open('access')}>
-          {station === false ? <>{picker ? "Choose another browser" : "Open in default browser"} <ArrowUpRightIcon /></> : 'View computers'}
+        <button className="station-button" disabled={!!busy || client === null} onClick={() => open('access')}>
+          {useExternal ? <>{picker ? "Choose another browser" : "Open in default browser"} <ArrowUpRightIcon /></> : 'View computers'}
         </button>
       </section>
       <section>
@@ -66,8 +74,8 @@ export default function RemoteDesktop({ workspace }) {
         <div><h2>One-time support</h2>
           <p>Help someone with their computer or share yours. Whoever shares grants full control and can stop at any time.</p>
         </div>
-        <button className="station-button quiet" disabled={!!busy || station === null} onClick={() => open('support')}>
-          {station === false ? <>{picker ? "Choose browser for support" : "Support in default browser"} <ArrowUpRightIcon /></> : 'Share or enter a code'}
+        <button className="station-button quiet" disabled={!!busy || client === null} onClick={() => open('support')}>
+          {useExternal ? <>{picker ? "Choose browser for support" : "Support in default browser"} <ArrowUpRightIcon /></> : 'Share or enter a code'}
         </button>
       </section>
       <section>

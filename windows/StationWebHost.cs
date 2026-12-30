@@ -54,11 +54,11 @@ public sealed partial class StationWebHost : Grid, IDisposable
     private RemoteView? activePage;
     private bool disposed, fullScreen, overlayVisible;
     internal List<Uri> ExternalNavigations { get; } = new();
-    internal bool TestBrowserInstalled { get; set; }
+    internal string TestBrowserClient { get; set; } = StationBrowser.External;
     internal bool TestBrowserPicker { get; set; }
     private bool NeedsBrowserPicker => isolated ? TestBrowserPicker : DefaultBrowser.NeedsPicker("https");
     internal List<ProcessStartInfo> TestBrowserLaunches { get; } = new();
-    private bool HasStationBrowser => isolated ? TestBrowserInstalled : StationBrowser.Installed();
+    private string RemoteClient => isolated ? TestBrowserClient : StationBrowser.Detect();
     private WindowState previousWindowState;
     public StationWebHost(string? testDirectory,StationRuntime? runtime = null)
     {
@@ -273,20 +273,18 @@ public sealed partial class StationWebHost : Grid, IDisposable
         switch (method)
         {
             case "desktop.client":
-                return new { station = HasStationBrowser, picker = NeedsBrowserPicker };
+                return new { client = RemoteClient, picker = NeedsBrowserPicker };
             case "desktop.access":
             case "desktop.support":
-                var target = method == "desktop.access"
-                    ? new Uri("https://remotedesktop.google.com/access")
-                    : new Uri("https://remotedesktop.google.com/support");
-                // Never change the browser behind the action the user chose.
-                bool station = HasStationBrowser;
-                if (!p.TryGetProperty("station", out var client) || client.GetBoolean() != station ||
-                    (!station && (!p.TryGetProperty("picker", out var picker) || picker.GetBoolean() != NeedsBrowserPicker)))
+                string client = RemoteClient;
+                bool external = client == StationBrowser.External ||
+                    (p.TryGetProperty("external",out var choice) && choice.GetBoolean());
+                if (!p.TryGetProperty("client", out var selected) || selected.GetString() != client ||
+                    (external && (!p.TryGetProperty("picker", out var picker) || picker.GetBoolean() != NeedsBrowserPicker)))
                     throw new InvalidOperationException("The browser changed. Reopen Remote desktop to choose again.");
-                if (station)
+                if (!external)
                 {
-                    var launch = StationBrowser.RemoteDesktop(directory, Runtime.ContextKey, target);
+                    var launch = StationBrowser.RemoteDesktop(directory, Runtime.ContextKey, client, method);
                     if (isolated) TestBrowserLaunches.Add(launch);
                     else
                     {
@@ -294,8 +292,8 @@ public sealed partial class StationWebHost : Grid, IDisposable
                             ?? throw new InvalidOperationException("The Station browser could not start.");
                     }
                 }
-                else await OpenExternal(target);
-                return new { station };
+                else await OpenExternal(StationBrowser.Destination(method));
+                return new { client, external };
             case "desktop.phones":
                 return await androidRemote.DiscoverAsync();
             case "desktop.phone":

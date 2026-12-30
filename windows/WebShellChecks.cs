@@ -38,6 +38,7 @@ internal static class WebShellChecks
         }
         await host.Ready.WaitAsync(TimeSpan.FromSeconds(35));
         await BrowserContractChecks.Run();
+        await PackagedBrowserChecks.Run(output);
         await ChatProviderChecks.Run(window);
         if(host.Browser.CoreWebView2.Settings.IsStatusBarEnabled)throw new InvalidOperationException("The shell still exposes the browser link-status footer.");
         async Task<string> Script(string source) => await host.Browser.ExecuteScriptAsync(source);
@@ -243,7 +244,7 @@ internal static class WebShellChecks
         await RejectRemote("desktop.access", new { workspace = "other-workspace" }, "workspace changed");
         await RejectRemote("desktop.launch", new { workspace = host.Runtime.ContextKey }, "Unknown remote desktop action");
         string[] destinations = { "https://remotedesktop.google.com/access", "https://remotedesktop.google.com/support" };
-        await RejectRemote("desktop.access", new { workspace = host.Runtime.ContextKey, station = true }, "browser changed");
+        await RejectRemote("desktop.access", new { workspace = host.Runtime.ContextKey, client = StationBrowser.Parallax }, "browser changed");
         await Click(".tab-pane.active .remote-desktop button", "Open in default browser");
         await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Could not open remote access.");
         await Click(".tab-pane.active .remote-desktop button", "Support in default browser");
@@ -254,7 +255,7 @@ internal static class WebShellChecks
         await Capture("shell-remote-desktop-fallback");
 
         host.TestBrowserPicker = true;
-        await RejectRemote("desktop.access", new { workspace = host.Runtime.ContextKey, station = false, picker = false }, "browser changed");
+        await RejectRemote("desktop.access", new { workspace = host.Runtime.ContextKey, client = StationBrowser.External, picker = false }, "browser changed");
         await Click(".primary-nav button","HomeCtrl K");
         await Click(".sidebar-tools button","Remote desktop");
         await Click(".tab-pane.active .remote-desktop button", "Choose another browser");
@@ -263,8 +264,8 @@ internal static class WebShellChecks
         if (host.ExternalNavigations.Count != remoteLinks + 3 || host.ExternalNavigations.Last().AbsoluteUri != destinations[0])
             throw new InvalidOperationException("Choosing a browser changed the Remote Desktop destination.");
 
-        host.TestBrowserInstalled = true;
-        await RejectRemote("desktop.support", new { workspace = host.Runtime.ContextKey, station = false }, "browser changed");
+        host.TestBrowserClient = StationBrowser.Parallax;
+        await RejectRemote("desktop.support", new { workspace = host.Runtime.ContextKey, client = StationBrowser.External }, "browser changed");
         await Click(".primary-nav button","HomeCtrl K");
         await Click(".sidebar-tools button","Remote desktop");
         await Click(".tab-pane.active .remote-desktop button", "View computers");
@@ -278,7 +279,8 @@ internal static class WebShellChecks
         {
             var launch = host.TestBrowserLaunches[i];
             if (launch.FileName != StationBrowser.Executable || launch.UseShellExecute ||
-                launch.ArgumentList.Count != 2 || launch.ArgumentList[1] != destinations[i] ||
+                launch.ArgumentList.Count != 4 || launch.ArgumentList[3] != destinations[i] ||
+                launch.ArgumentList[1] != "--no-first-run" || launch.ArgumentList[2] != "--no-default-browser-check" ||
                 !launch.ArgumentList[0].StartsWith("--user-data-dir=") ||
                 !launch.ArgumentList[0].EndsWith(Path.Combine("browser-profiles", host.Runtime.ContextKey)))
                 throw new InvalidOperationException("The Station tab did not use the fixed destination and active workspace.");
@@ -289,6 +291,20 @@ internal static class WebShellChecks
         await Capture("shell-remote-desktop");
         await Click(".tab-pane.active .remote-desktop li button", "Control phone");
         await Wait("document.querySelector('.tab-pane.active .remote-desktop [role=status]')?.textContent==='Connection cancelled.'", "Device cancellation was not reflected in Station.");
+        host.TestBrowserClient = StationBrowser.Preview;
+        await RejectRemote("desktop.access", new { workspace = host.Runtime.ContextKey, client = StationBrowser.Parallax }, "browser changed");
+        await Click(".primary-nav button","HomeCtrl K");
+        await Click(".sidebar-tools button","Remote desktop");
+        await Wait("document.querySelector('.tab-pane.active .remote-browser h2')?.textContent==='Chromium preview'", "A preview was mislabeled as the Parallax browser.");
+        await Click(".tab-pane.active .remote-desktop button","View computers");
+        await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Preview browser did not open.");
+        if (host.TestBrowserLaunches.Count != 3 || !host.TestBrowserLaunches.Last().ArgumentList[0].EndsWith(Path.Combine("chromium-preview-profiles",host.Runtime.ContextKey)))
+            throw new InvalidOperationException("Preview and release browser profiles must stay separate.");
+        await Script("document.querySelector('.tab-pane.active .remote-browser input').click()");
+        await Click(".tab-pane.active .remote-desktop button","Choose browser for support");
+        await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "The selected external browser did not open.");
+        if (host.ExternalNavigations.Count != remoteLinks + 4 || host.ExternalNavigations.Last().AbsoluteUri != destinations[1] || host.TestBrowserLaunches.Count != 3)
+            throw new InvalidOperationException("The explicit external browser choice was ignored.");
         await Click(".sidebar-tools button","Infrastructure");
         await Wait("!!document.querySelector('.tab-pane.active progress')","Native telemetry did not render in React.");
         await Wait("document.querySelectorAll('.tab-pane.active [data-infrastructure]').length===2 && !document.querySelector('.home-apps [aria-label=\"Open NEBULA\"]') && !document.querySelector('.home-apps [aria-label=\"Open NUCLEUS\"]')","Infrastructure services were not grouped with hardware.");
@@ -392,10 +408,10 @@ internal static class WebShellChecks
         if (host.KontaktRequests != kontaktRequests)
             throw new InvalidOperationException("A remote page or child frame reached Kontakt controls.");
         int desktopHandoffs = host.ExternalNavigations.Count;
-        var request = new { id = "foreign-desktop", method = "desktop.access", @params = new { workspace = host.Runtime.ContextKey, station = true } };
+        var request = new { id = "foreign-desktop", method = "desktop.access", @params = new { workspace = host.Runtime.ContextKey, client = StationBrowser.Preview } };
         await host.PageCore(browserId).ExecuteScriptAsync($"chrome.webview.postMessage({JsonSerializer.Serialize(request)})");
         await host.PageCore(browserId).ExecuteScriptAsync("chrome.webview.postMessage({id:'foreign',method:'terminal.create',params:{shell:'cmd'}})"); await Task.Delay(100);
-        if (host.ExternalNavigations.Count != desktopHandoffs || host.TestBrowserLaunches.Count != 2) throw new InvalidOperationException("A remote app launched remote desktop.");
+        if (host.ExternalNavigations.Count != desktopHandoffs || host.TestBrowserLaunches.Count != 3) throw new InvalidOperationException("A remote app launched remote desktop.");
         if ((await Rpc("terminal.list")).GetArrayLength() != terminalCount) throw new InvalidOperationException("A remote app accessed the shell bridge.");
         using (var file = File.Create(Path.Combine(output,"shell-browser-content.png"))) await host.PageCore(browserId).CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file).WaitAsync(TimeSpan.FromSeconds(10));
         await host.PageCore(browserId).ExecuteScriptAsync("window.open('about:blank','_blank')");

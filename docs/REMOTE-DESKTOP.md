@@ -3,7 +3,7 @@
 ## Control a computer from Station or Shuttle
 
 1. On the computer you want to reach, open [Chrome Remote Desktop](https://remotedesktop.google.com/access). For first-time setup, follow Google's instructions in Chrome. Install the host when prompted and choose a name and PIN. Keep the computer awake and online.
-2. In the native Parallax Chromium browser, choose **Remote desktop → Your computers** in the main menu. In the Windows workspace, choose **Remote desktop → View computers**. If this build lacks the full browser, the button reads **Open in default browser**. In Shuttle, choose **More → Desktops → Open Chrome Remote Desktop**.
+2. In the native Parallax Chromium browser, choose **Remote desktop → Your computers** in the main menu. In the Windows workspace, choose **Remote desktop → View computers**. The page identifies its packaged browser. Check **Use another browser** to use an existing sign-in. If the package omits the browser, Station shows the external option directly. In Shuttle, choose **More → Desktops → Open Chrome Remote Desktop**.
 3. Sign in with the same Google account, select the computer and enter its PIN. You can control the whole computer, including Station.
 4. Disconnect in the session tab when you finish. To revoke access, disable the computer on the access page.
 
@@ -15,7 +15,28 @@ The [Shchytok browser](https://github.com/Parallax-Web-Services/shchytok/tree/co
 
 The Windows workspace currently uses WebView2. [Google blocks sign-in in WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-features#google-authentication). When the Windows package includes the full Parallax Chromium browser, Station opens a tab there using a separate browser profile for each workspace. Closing the workspace view leaves the session tab open. Without that package, an explicitly labeled action opens your default browser. If Station is your default for HTTPS, use **Choose another browser** or **Choose browser for support** and select a full browser in Windows. This keeps the session and Google sign-in out of WebView2.
 
-Packagers should ship the trusted browser distribution with `Browser\chrome.exe` alongside `Parallax.Station.exe`. Check the signed package before installation. Station checks the browser's Parallax product and company names to detect packaging mistakes. It never searches PATH or copies WebView2 cookies. The standard WPF build does not include a Windows Chromium distribution.
+## Package the full browser on Windows
+
+Build the [Parallax Chromium fork for Windows](https://github.com/Parallax-Web-Services/shchytok/blob/codex/parallax-chromium/parallax/README.md#windows-x64-browser-for-station). Use its printed `Chrome-bin` directory, including the complete version subdirectory, as `$browser` below. From a Station checkout with its shell built, choose a fresh output directory:
+
+```powershell
+.\windows\build.ps1 -OutputDirectory D:\StationPackage\app -BrowserDirectory $browser -SmokeTest
+```
+
+Build from reviewed source or verify the signed input before packaging. The packager checks the product, company, version, libraries and locale, rejects linked files and publishes the browser directory together. These checks detect packaging mistakes. They do not establish who built a binary. The browser lives at `Browser\chrome.exe` alongside `Parallax.Station.exe`. Station never searches PATH, imports a personal browser profile, opens a debugging port or disables the browser sandbox. Keep the browser updated with Station. Check the security baseline and applicable licenses before distribution.
+
+### Development preview
+
+A [separate development package](remote-desktop-preview.png) can test the same integration with the [Chromium project's Windows snapshot](https://www.chromium.org/getting-involved/download-chromium/). It is labeled **Chromium preview** and uses its own workspace profiles. This snapshot does not contain the Parallax menu or an automatic updater. Keep personal accounts and real sessions in a maintained browser using **Use another browser** while evaluating it.
+
+```powershell
+.\windows\build.ps1 -OutputDirectory D:\StationTest\app -ChromiumPreview -SmokeTest
+```
+
+`-ChromiumPreview` downloads the immutable generation in `windows/chromium-preview.json`. Add `-ChromiumArchive <path>` to use a cached archive. The build checks SHA-256 before extracting, excludes installer, elevation and test tools, and embeds the expected executable pin only in the development build. Regular builds exclude the preview pin. Omitting both browser options produces a shell-only build in a fresh directory.
+
+With a browser packaged, `-SmokeTest` runs that executable against a local marker page in a disposable profile and checks the rendered pixels. It also checks both fixed Remote Desktop URLs, the external choice, workspace scope and profile separation with intercepted launches. A real account, second host and authorized interactive session are separate acceptance checks.
+
 
 ## Control Shuttle on Android from Station
 

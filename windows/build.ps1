@@ -2,12 +2,22 @@
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = '',
+    [string]$BrowserDirectory,
+    [switch]$ChromiumPreview,
+    [string]$ChromiumArchive,
     [switch]$SmokeTest,
     [switch]$Restart,
     [switch]$Run
 )
 $ErrorActionPreference = 'Stop'
 if (-not $OutputDirectory) { $OutputDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\artifacts\app')) }
+$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
+if (($BrowserDirectory -and $ChromiumPreview) -or ($ChromiumArchive -and !$ChromiumPreview)) {
+    throw 'Specify either -BrowserDirectory or -ChromiumPreview with an optional -ChromiumArchive.'
+}
+if (($BrowserDirectory -or $ChromiumPreview) -and (Test-Path -LiteralPath (Join-Path $OutputDirectory 'Browser'))) {
+    throw 'Choose a fresh output directory for the browser package.'
+}
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 $project = Join-Path $PSScriptRoot 'Parallax.Station.Windows.csproj'
@@ -24,9 +34,14 @@ if ($Restart) {
         }
     }
 }
-& $dotnet publish $project -c Release --self-contained false -o $OutputDirectory --configfile (Join-Path $PSScriptRoot 'NuGet.Config')
+& $dotnet publish $project -c Release "-p:StationChromiumPreview=$($ChromiumPreview.IsPresent)" --self-contained false -o $OutputDirectory --configfile (Join-Path $PSScriptRoot 'NuGet.Config')
 if ($LASTEXITCODE -ne 0) { throw 'Native Station build failed.' }
 $exe = Join-Path $OutputDirectory 'Parallax.Station.exe'
+if ($BrowserDirectory) {
+    & (Join-Path $PSScriptRoot 'package-browser.ps1') -OutputDirectory $OutputDirectory -BrowserDirectory $BrowserDirectory
+} elseif ($ChromiumPreview) {
+    & (Join-Path $PSScriptRoot 'package-browser.ps1') -OutputDirectory $OutputDirectory -ChromiumPreview -ChromiumArchive $ChromiumArchive
+}
 if ($SmokeTest) {
     $evidence = Join-Path (Split-Path -Parent $OutputDirectory) 'evidence'
     $process = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', ('"' + $evidence + '"')) -PassThru -Wait
