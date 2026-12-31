@@ -139,6 +139,11 @@ function App() {
       return tab;
     }
     const result = await call('browser.open', { url, workspace: context, forceInside: openingAsk || options.forceInside === true });
+    if (result.connect) {
+      setNotice('Connect your Parallax account to view your computers.');
+      openPage('connect', 'Connect SLIPSTREAM');
+      return;
+    }
     if (result.external) return;
     const tab = { id: `browser:${result.id}`, browserId: result.id, type: 'browser', workspace: result.workspace, title: openingAsk ? ask.name : title, url:result.url, stationAsk:openingAsk, favicon:result.favicon, authenticationRequired:result.authenticationRequired };
     if (currentRef.current === tab.workspace) openTab(tab);
@@ -150,7 +155,11 @@ function App() {
     if(openingRequests.current.has(request))return;
     try { const uri=new URL(url);if((uri.origin===auth.origin||uri.origin==='https://slipstream.codes')&&['/','/dashboard'].includes(uri.pathname)){openPage('slipstream','SLIPSTREAM');return;} } catch {}
     openingRequests.current.add(request);setOpeningApps(new Set(openingRequests.current));
-    try{return await openBrowser(url,title);}finally{openingRequests.current.delete(request);setOpeningApps(new Set(openingRequests.current));}
+    try{
+      if (url === 'https://plexus.team' || url === 'https://plexus.team/')
+        return await openBrowser('https://plexus.team/login?surface=station', title, { forceInside: true });
+      return await openBrowser(url,title);
+    }finally{openingRequests.current.delete(request);setOpeningApps(new Set(openingRequests.current));}
   };
   const askDrafts = useRef(new Map());
   window.station.takeAskDraft = ticket => {
@@ -333,7 +342,7 @@ function App() {
   }, [workspace?.key, auth.organizations]);
   useEffect(() => subscribe(event => {
     if (event.type === 'notice') setNotice(appNames(event.message));
-    if (event.type === 'ask.connect' && event.workspace === currentRef.current) {
+    if ((event.type === 'ask.connect' || event.type === 'account.connect') && event.workspace === currentRef.current) {
       openTab({ id: `${event.workspace}:connect`, type:'connect', title:'Connect SLIPSTREAM', workspace:event.workspace });
     }
     if (event.type === 'navigation.changed') call('navigation.get').then(navigation => setAuth(previous => ({ ...previous, navigation }))).catch(noop);
@@ -413,7 +422,7 @@ function App() {
       {tab.type === 'project' && <Project data={projectData[`${tab.workspace}:${tab.projectId}`]} selectedTask={tab.task} active={tab.id === active && tab.workspace === context} identity={workspace} run={run} refresh={() => loadProject(workspace, tab.projectId)} onSelectTask={task => setTabs(previous => previous.map(item => item.id === tab.id ? { ...item, task } : item))} openWorkstream={openWorkstream} />}
       {tab.type === 'workstream' && <Workstream id={tab.resourceId} active={tab.id === active && tab.workspace === context} workspace={workspace} run={run} onVisits={setVisits} openBrowser={openBrowser} openTerminal={() => openPage('terminal', 'Terminal')} onDecision={setDecision} />}
       {tab.type === 'terminal' && <Terminals active={tab.id === active && tab.workspace === context} context={tab.workspace} run={run} />}
-      {tab.type === 'remote' && tab.id === active && tab.workspace === context && <RemoteDesktop workspace={context} />}
+      {tab.type === 'remote' && tab.id === active && tab.workspace === context && <RemoteDesktop workspace={context} viewComputers={() => openBrowser('https://slipstream.codes/station/computers','Your computers',{forceInside:true})} />}
       {tab.type === 'integrations' && <div className="station-page integrations-page">
         <Heading eyebrow="STATION" title="Integrations">Manage connections between your apps and this PC.</Heading>
         <Kontakt active={tab.id === active} openUnravel={() => openApplication('https://unravel.tools/dashboard','UNRAVEL')} />

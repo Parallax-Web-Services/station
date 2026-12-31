@@ -50,3 +50,5 @@
 .remote-browser p{font-size:12px;color:#bdb0ce;max-width:60ch;margin:6px 0 0;line-height:1.6}
 .remote-browser label{display:flex;align-items:center;gap:8px;color:#d9c7ec;font-size:12px;cursor:pointer}
 .remote-browser input{accent-color:#b99ae9}
+
+.remote-desktop .remote-options { margin: 28px 0 12px; font-size: 16px; }

@@ -12,6 +12,9 @@ namespace Parallax.Station;
 public sealed partial class StationWebHost : Grid, IDisposable
 {
     internal const string Address = "https://station-shell.invalid/index.html";
+    internal bool TestAccountPages { get; set; }
+    internal const string ComputersAddress = "https://slipstream.codes/station/computers";
+    internal const string PlexusSignIn = "https://plexus.team/login?surface=station";
     private const string AskAddress = "https://my.parallax.link/station/ask";
     private readonly ChatProviders chatProviders;
     internal StationWebView Browser { get; } = new() { UseLayoutRounding=true, SnapsToDevicePixels=true };
@@ -338,11 +341,15 @@ public sealed partial class StationWebHost : Grid, IDisposable
             if (p.TryGetProperty("workspace",out var requested) && requested.GetString() != workspace)
                 throw new InvalidOperationException("The workspace changed. Open the app again in the selected workspace.");
             var uri = Runtime.ApplicationAddress(StationServices.ValidateWebAddress(p.GetProperty("url").GetString()!),workspace);
-            if (StationServices.IsAuthenticationAddress(uri) || (Runtime.Store.State.BrowserLinkMode == "external" && !(p.TryGetProperty("forceInside",out var force) && force.ValueKind == JsonValueKind.True))) { await OpenExternal(uri); return new { external = true }; }
+            if ((StationServices.IsAuthenticationAddress(uri) && uri.AbsoluteUri != PlexusSignIn) || (Runtime.Store.State.BrowserLinkMode == "external" && !(p.TryGetProperty("forceInside",out var force) && force.ValueKind == JsonValueKind.True))) { await OpenExternal(uri); return new { external = true }; }
+            if (uri.GetLeftPart(UriPartial.Path) == ComputersAddress && (!isolated || LiveSignInCheck) &&
+                (!Runtime.SharedSignInAvailable || Runtime.Workspace?.Origin != "https://slipstream.codes"))
+                return new { connect = true };
             if (p.TryGetProperty("askId",out var askId))
                 return await PrepareAsk(askId.GetString()!,uri,workspace);
             string id = Guid.NewGuid().ToString("N"); var view = await CreatePage(id,workspace); view.RequestedUrl = uri.AbsoluteUri;
-            if (!await SharedSignIn(view,uri)) view.Core.Navigate(uri.AbsoluteUri); return new { id, url = uri.AbsoluteUri, workspace = view.Workspace,authenticationRequired = view.AuthenticationRequired,favicon=view.Favicon };
+            if (uri.AbsoluteUri == PlexusSignIn || !await SharedSignIn(view,uri)) view.Core.Navigate(uri.AbsoluteUri);
+            return new { id, url = uri.AbsoluteUri, workspace = view.Workspace,authenticationRequired = view.AuthenticationRequired,favicon=view.Favicon };
         }
         if (method == "browser.overlay")
         {
@@ -424,7 +431,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 if (page.RequiresBrowser(next)) { RequireAuthentication(page,key,next); break; }
                 page.RequestedUrl = next.AbsoluteUri; page.AuthenticationRequired = false;
                 Send(new { type = "browser.state",id = key,workspace = page.Workspace,authenticationRequired = false,error = (string?)null });
-                if (page.WebLink || !await SharedSignIn(page,next)) core.Navigate(next.AbsoluteUri); break;
+                if (page.WebLink || page.IsPlexusLogin(next.AbsoluteUri) || !await SharedSignIn(page,next)) core.Navigate(next.AbsoluteUri); break;
             case "browser.external": await OpenExternal(page.Validate(page.AuthenticationRequired ? page.RequestedUrl : core.Source)); break;
             case "browser.back": if (core.CanGoBack) core.GoBack(); break;
             case "browser.forward": if (core.CanGoForward) core.GoForward(); break;
@@ -469,6 +476,13 @@ public sealed partial class StationWebHost : Grid, IDisposable
         if(!Uri.TryCreate(page.RequestedUrl,UriKind.Absolute,out var requested) || requested.Scheme!="https") page.RequestedUrl=login.AbsoluteUri;
         page.AuthenticationRequired = true; page.Control.Visibility = Visibility.Collapsed;
         Send(new { type = "browser.state",id,workspace = page.Workspace,authenticationRequired = true,error = (string?)null,loading = false });
+        // A failed computer-list sign-in should return to account setup.
+        // A separate browser profile cannot establish this workspace session.
+        if (!page.WebLink && requested?.GetLeftPart(UriPartial.Path) == ComputersAddress)
+        {
+            Send(new { type = "account.connect", workspace = page.Workspace });
+            return;
+        }
         _ = CompleteAuthentication(page,id,login);
     }
     private async Task CompleteAuthentication(RemoteView page,string id,Uri login)
@@ -668,11 +682,11 @@ public sealed partial class StationWebHost : Grid, IDisposable
             control.Visibility=Visibility.Collapsed;control.IsHitTestVisible=true;
             var core = page.Core;
             core.Settings.IsStatusBarEnabled=false;
-            if (webLink)
-            {
-                core.Settings.IsWebMessageEnabled = false;
-                core.Settings.AreHostObjectsAllowed = false;
-            }
+            // Only the local shell can call native code. Remote documents, including
+            // the first-party Plexus login form, have no Station message bridge.
+            core.Settings.IsWebMessageEnabled = false;
+            core.Settings.AreHostObjectsAllowed = false;
+            if (isolated && TestAccountPages) InterceptAccountPages(core);
             WireShortcuts(control,true,() => page.Owner);
             if (isolated) core.SetVirtualHostNameToFolderMapping("station-check.invalid",Path.Combine(directory,"fixture"),CoreWebView2HostResourceAccessKind.DenyCors);
             if (isolated && TestAskStartup) StationAskStartupChecks.Intercept(core);
@@ -712,7 +726,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 page.RequestBody?.Dispose(); page.RequestBody = null;
                 if (page.AuthenticationRequired) return;
                 if (Uri.TryCreate(core.Source,UriKind.Absolute,out var completedUri) &&
-                    completedUri.Scheme is "http" or "https" && (e.HttpStatusCode is 401 or 403 || (e.IsSuccess && page.RequiresBrowser(completedUri))))
+                    completedUri.Scheme is "http" or "https" && !page.IsPlexusLogin(core.Source) && (e.HttpStatusCode is 401 or 403 || (e.IsSuccess && page.RequiresBrowser(completedUri))))
                 {
                     page.Owner.RequireAuthentication(page,id,completedUri);
                     return;
@@ -720,7 +734,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 try
                 {
                     // Keep the surface hidden until a credential form has been ruled out.
-                    if (e.IsSuccess && core.Source != "about:blank" && await core.ExecuteScriptAsync("!!document.querySelector('input[type=password]')") == "true")
+                    if (e.IsSuccess && core.Source != "about:blank" && !page.IsPlexusLogin(core.Source) && await core.ExecuteScriptAsync("!!document.querySelector('input[type=password]')") == "true")
                     { page.Owner.RequireAuthentication(page,id,page.Validate(core.Source)); return; }
                     // Older Ask deployments expose the task API but only a single-request UI.
                     // Install the same chat client in that page, without a native message handler.
@@ -783,7 +797,10 @@ public sealed partial class StationWebHost : Grid, IDisposable
     {
         public bool WebLink { get; } = webLink;
         public Uri Validate(string address) => WebLink ? StationLinks.WebAddress(address) : StationServices.ValidateWebAddress(address);
-        public bool RequiresBrowser(Uri uri) => StationServices.IsAuthenticationAddress(uri) || (WebLink && uri.Host == "remotedesktop.google.com");
+        public bool IsPlexusLogin(string address) => !WebLink && RequestedUrl == PlexusSignIn &&
+            address is PlexusSignIn or "https://plexus.team/login";
+        public bool RequiresBrowser(Uri uri) => (StationServices.IsAuthenticationAddress(uri) && !IsPlexusLogin(uri.AbsoluteUri))
+            || (WebLink && uri.Host == "remotedesktop.google.com");
         public FrameworkElement Control { get; } = control;
         public IWebView2 WebView { get; } = (IWebView2)control;
         public CoreWebView2 Core => WebView.CoreWebView2;

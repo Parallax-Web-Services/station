@@ -5,7 +5,7 @@ import './remote-desktop.css';
 
 export { WindowIcon as RemoteDesktopIcon };
 
-export default function RemoteDesktop({ workspace }) {
+export default function RemoteDesktop({ workspace, viewComputers }) {
   const [busy, setBusy] = useState('');
   const [devices, setDevices] = useState(null);
   const [message, setMessage] = useState('');
@@ -53,25 +53,35 @@ export default function RemoteDesktop({ workspace }) {
 
   return <div className="station-page remote-desktop">
     <header className="page-heading"><div><div className="eyebrow">STATION</div><h1>Remote desktop</h1></div></header>
+    <div className="surface remote-connections">
+      <section>
+        <ComputerDesktopIcon aria-hidden="true" />
+        <div><h2>Your computers</h2>
+          <p>See computers linked to your Parallax account and request a screen share here in Station.</p>
+        </div>
+        <button className="station-button" disabled={!!busy} onClick={viewComputers}>View computers</button>
+      </section>
+    </div>
+    <h2 className="remote-options">Other connections</h2>
     {client && client !== 'external' && <div className="remote-browser">
       <div><h2>{client === 'parallax' ? 'Parallax browser' : 'Chromium preview'}</h2>
-        <p>{external ? 'Use an external browser for access and support.' : 'Computer sessions open in a full browser window with a separate profile for this workspace.'}</p>
+        <p>{external ? 'Use an external browser for Google Remote Desktop.' : 'Google connections open in a separate window and require a Google account.'}</p>
       </div>
       <label><input type="checkbox" disabled={!!busy} checked={external} onChange={event => setExternal(event.target.checked)} />Use another browser</label>
     </div>}
     <div className="surface remote-connections">
       <section>
         <ComputerDesktopIcon aria-hidden="true" />
-        <div><h2>Your computers</h2>
-          <p>Use Chrome Remote Desktop to reach another computer or set up this one for Shuttle.</p>
+        <div><h2>Chrome Remote Desktop</h2>
+          <p>Open computers you already set up with Google.</p>
         </div>
         <button className="station-button" disabled={!!busy || client === null} onClick={() => open('access')}>
-          {useExternal ? <>{picker ? "Choose another browser" : "Open in default browser"} <ArrowUpRightIcon /></> : 'View computers'}
+          {useExternal ? <>{picker ? "Choose another browser" : "Open in default browser"} <ArrowUpRightIcon /></> : 'Open Google Remote Desktop'}
         </button>
       </section>
       <section>
         <LifebuoyIcon aria-hidden="true" />
-        <div><h2>One-time support</h2>
+        <div><h2>One-time support with Google</h2>
           <p>Help someone with their computer or share yours. Whoever shares grants full control and can stop at any time.</p>
         </div>
         <button className="station-button quiet" disabled={!!busy || client === null} onClick={() => open('support')}>

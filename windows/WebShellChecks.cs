@@ -268,7 +268,7 @@ internal static class WebShellChecks
         await RejectRemote("desktop.support", new { workspace = host.Runtime.ContextKey, client = StationBrowser.External }, "browser changed");
         await Click(".primary-nav button","HomeCtrl K");
         await Click(".sidebar-tools button","Remote desktop");
-        await Click(".tab-pane.active .remote-desktop button", "View computers");
+        await Click(".tab-pane.active .remote-desktop button", "Open Google Remote Desktop");
         await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Station could not open access.");
         await Click(".tab-pane.active .remote-desktop button", "Share or enter a code");
         await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Station could not open support.");
@@ -296,7 +296,7 @@ internal static class WebShellChecks
         await Click(".primary-nav button","HomeCtrl K");
         await Click(".sidebar-tools button","Remote desktop");
         await Wait("document.querySelector('.tab-pane.active .remote-browser h2')?.textContent==='Chromium preview'", "A preview was mislabeled as the Parallax browser.");
-        await Click(".tab-pane.active .remote-desktop button","View computers");
+        await Click(".tab-pane.active .remote-desktop button","Open Google Remote Desktop");
         await Wait("!!document.querySelector('.tab-pane.active .remote-desktop button:enabled')", "Preview browser did not open.");
         if (host.TestBrowserLaunches.Count != 3 || !host.TestBrowserLaunches.Last().ArgumentList[0].EndsWith(Path.Combine("chromium-preview-profiles",host.Runtime.ContextKey)))
             throw new InvalidOperationException("Preview and release browser profiles must stay separate.");
@@ -504,6 +504,31 @@ internal static class WebShellChecks
         if (host.BrowserPageCount!=initialIds.Length+1 || host.ExternalNavigations.Count!=beforeWeb+2)
             throw new InvalidOperationException("Sign-in or Remote Desktop opened inside an embedded web profile.");
         await Rpc("browser.preferences.save",new { linkMode="station" });
+        // Exercise both real shell actions against local, account-free documents.
+        host.TestAccountPages = true;
+        async Task CheckAccountPage(string expected)
+        {
+            await Wait("document.querySelector('.tab-pane.active .browser-toolbar input')?.value==='" + expected + "'", "The account page did not stay in Station.");
+            var id = host.BrowserPageIds.Except(initialIds).Single(i => i != webId);
+            var accountPage = host.PageCore(id);
+            for (int i=0; i<160 && !host.IsPageVisible(id); i++) await Task.Delay(50);
+            if (!host.IsPageVisible(id) || accountPage.Source != expected || accountPage.Settings.AreHostObjectsAllowed ||
+                accountPage.Settings.IsWebMessageEnabled || host.ExternalNavigations.Count != beforeWeb+2 || host.TestBrowserLaunches.Count != 3 ||
+                await accountPage.ExecuteScriptAsync("document.body.dataset.fixture") != "\"account\"")
+                throw new InvalidOperationException("The account page changed browser or exposed a native bridge.");
+            await Script("window.station.closeCurrent()");
+            for (int i=0; i<100 && host.BrowserPageCount != initialIds.Length+1; i++) await Task.Delay(50);
+        }
+        await Rpc("browser.preferences.save",new { linkMode="external" });
+        await Click(".sidebar-tools button","Remote desktop");
+        await Click(".tab-pane.active .remote-desktop button","View computers");
+        await CheckAccountPage(StationWebHost.ComputersAddress);
+        await Click(".primary-nav button","HomeCtrl K");
+        await Wait("!!document.querySelector('.home-apps [data-product=plexus]')", "Plexus was not on Home.");
+        await Script("document.querySelector('.home-apps [data-product=plexus]').click()");
+        await CheckAccountPage(StationWebHost.PlexusSignIn);
+        host.TestAccountPages = false;
+        await Rpc("browser.preferences.save",new { linkMode="station" });
         // Preserve the existing independent-process journal acceptance gate.
         var identity = new WorkspaceIdentity("https://station-contract.invalid",41,11,"Test organization A"); var store = new WorkspaceStore(Path.Combine(output,"context-contract"));
         store.State.SelectedWorkspace = identity.Key; var visit = store.Visit(new(identity,"slipstream","workstream",73),"Persistence test workstream"); visit.Pinned = true; visit.SeenEvent = 108; store.Save();
@@ -545,5 +570,23 @@ internal static class WebShellChecks
             else return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response,Encoding.UTF8,"application/json") });
         }
+    }
+}
+
+public sealed partial class StationWebHost
+{
+    private static void InterceptAccountPages(Microsoft.Web.WebView2.Core.CoreWebView2 core)
+    {
+        core.AddWebResourceRequestedFilter("*", Microsoft.Web.WebView2.Core.CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += (_, e) => {
+            string? html = e.Request.Uri switch {
+                PlexusSignIn => "<body data-fixture='account'><form><input type=password></form>",
+                ComputersAddress => "<body data-fixture='account'><h1>Your computers</h1>",
+                _ => null,
+            };
+            e.Response = core.Environment.CreateWebResourceResponse(
+                new MemoryStream(System.Text.Encoding.UTF8.GetBytes(html ?? "")), html == null ? 404 : 200,
+                html == null ? "Not Found" : "OK", "Content-Type: text/html\r\nCache-Control: no-store");
+        };
     }
 }

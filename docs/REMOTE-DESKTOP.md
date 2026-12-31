@@ -1,19 +1,19 @@
 # Remote desktop
 
-## Control a computer from Station or Shuttle
+## Share a screen with your Parallax account
 
-1. On the computer you want to reach, open [Chrome Remote Desktop](https://remotedesktop.google.com/access). For first-time setup, follow Google's instructions in Chrome. Install the host when prompted and choose a name and PIN. Keep the computer awake and online.
-2. In the native Parallax Chromium browser, choose **Remote desktop → Your computers** in the main menu. In the Windows workspace, choose **Remote desktop → View computers**. The page identifies its packaged browser. Check **Use another browser** to use an existing sign-in. If the package omits the browser, Station shows the external option directly. In Shuttle, choose **More → Desktops → Open Chrome Remote Desktop**.
-3. Sign in with the same Google account, select the computer and enter its PIN. You can control the whole computer, including Station.
-4. Disconnect in the session tab when you finish. To revoke access, disable the computer on the access page.
+1. Open **Remote desktop → View computers**. Station opens the account page in a workspace tab, including when external browsing is selected. In Parallax Chromium, choose **Remote desktop → Your computers**.
+2. On each computer, use the same Parallax account, choose a recognizable name and click **Add computer**. Keep the page open on the computer that will share its screen.
+3. On the viewing computer, choose **Request screen** next to the online computer. On the sharing computer, approve only your own request, choose **Choose a screen**, and select a screen or window in the browser picker.
+4. Choose **Disconnect** on either computer to stop. **Remove** unlinks that browser profile from your account. Closing the page ends sharing and the computer goes offline after its presence expires.
 
-For a single support session, choose **Remote desktop → One-time support** in the native browser. In the Windows workspace choose **Share or enter a code** or **Support in default browser**. The person sharing generates a one-time code and approves the person connecting. Only share with someone you trust. Choose **Stop sharing** to end access.
+Sharing is view-only. Both computers must be able to establish a direct WebRTC connection. The service stores the computer name and browser registration and exchanges temporary connection descriptions. It receives no screen frames. A remote request expires after 90 seconds and an approved session lasts up to one hour. No unattended access is enabled.
 
-## Where the session runs
+## Google and Android options
 
-The [Shchytok browser](https://github.com/Parallax-Web-Services/shchytok/tree/codex/parallax-chromium) opens a normal tab in the current window. The site handles sign-in, PINs and support codes. The [view-only companion](DESKTOP-VIEW-PROTOTYPE.md) uses separate monitor tokens.
+For an existing Google setup, choose **Open Google Remote Desktop** under **Other connections**. For a one-time support session, choose **Share or enter a code**. These separate Google services open [access](https://remotedesktop.google.com/access) or [support](https://remotedesktop.google.com/support) in the packaged browser or in the external browser you select. Follow Google's setup instructions and approve only people you trust. In Shuttle, choose **More → Desktops → Open Chrome Remote Desktop**.
 
-The Windows workspace currently uses WebView2. [Google blocks sign-in in WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/browser-features#google-authentication). When the Windows package includes the full Parallax Chromium browser, Station opens a tab there using a separate browser profile for each workspace. Closing the workspace view leaves the session tab open. Without that package, an explicitly labeled action opens your default browser. If Station is your default for HTTPS, use **Choose another browser** or **Choose browser for support** and select a full browser in Windows. This keeps the session and Google sign-in out of WebView2.
+Google sign-in uses a full browser. The packaged browser uses its own profile per workspace. If Station is your default for HTTPS, **Choose another browser** opens the Windows picker. The [view-only companion](DESKTOP-VIEW-PROTOTYPE.md) remains a separate optional tool.
 
 ## Package the full browser on Windows
 
