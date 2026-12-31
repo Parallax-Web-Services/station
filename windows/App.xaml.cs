@@ -36,6 +36,16 @@ public partial class App : Application
             }
             return;
         }
+        if (e.Args.Length == 2 && e.Args[0] == "--check-computers")
+        {
+            try { await LiveSignInChecks.CheckComputers(e.Args[1]); Shutdown(0); }
+            catch (Exception error)
+            {
+                File.WriteAllText(Path.Combine(e.Args[1], "failure.txt"), error.GetType().Name);
+                Shutdown(1);
+            }
+            return;
+        }
         if (e.Args.Length == 2 && e.Args[0] == "--check-shared-sign-in")
         {
             try { await LiveSignInChecks.Run(e.Args[1]); Shutdown(0); }

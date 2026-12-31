@@ -7,6 +7,56 @@ namespace Parallax.Station;
 // profile. Never exports credentials, page contents or authorization URL queries.
 internal static class LiveSignInChecks
 {
+    // Explicit check only. Use a new, non-enrolled WebView profile and never
+    // export query strings, device names, session data or page content.
+    internal static async Task CheckComputers(string output)
+    {
+        Directory.CreateDirectory(output);
+        string profile = Path.Combine(output, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(profile, "fixture"));
+        using var runtime = new StationRuntime(null);
+        await runtime.Bootstrap();
+        if (!runtime.SharedSignInAvailable) throw new InvalidOperationException();
+        var window = new MainWindow(profile, runtime);
+        var host = window.WebHost;
+        host.LiveSignInCheck = true;
+        host.SignInTrace = value => {
+            if (value.StartsWith("Navigation ") && Uri.TryCreate(value.Split(' ').Last(), UriKind.Absolute, out var uri))
+                value = "Navigation " + uri.Host;
+            else if (!value.StartsWith("Completed ") && value != "Scoped session ticket received")
+                return;
+            File.AppendAllText(Path.Combine(output, "status.txt"), value + Environment.NewLine);
+        };
+        window.Show();
+        await host.Ready.WaitAsync(TimeSpan.FromSeconds(45));
+        for (int i=0; i<300 && await host.Browser.ExecuteScriptAsync("window.station.bootstrapped===true") != "true"; i++)
+            await Task.Delay(100);
+        try
+        {
+            for (int pass=0; pass<2; pass++)
+            {
+                await host.CheckApplication(StationWebHost.ComputersAddress);
+                var core = host.PageCore(host.BrowserPageIds.Last());
+                bool loaded = false;
+                for (int i=0; i<100; i++)
+                {
+                    if (Uri.TryCreate(core.Source, UriKind.Absolute, out var actual) &&
+                        actual.GetLeftPart(UriPartial.Path) == StationWebHost.ComputersAddress &&
+                        await core.ExecuteScriptAsync("!!document.querySelector('#devices') && document.querySelector('#error')?.textContent === '' && ['', 'No computers linked yet.'].includes(document.querySelector('#empty')?.textContent)") == "true")
+                    { loaded = true; break; }
+                    await Task.Delay(150);
+                }
+                if (!loaded || host.ExternalNavigations.Count != 0 || host.TestBrowserLaunches.Count != 0) throw new IOException();
+                File.AppendAllText(Path.Combine(output, "status.txt"), "Computers loaded" + Environment.NewLine);
+            }
+        }
+        finally
+        {
+            if (host.BrowserPageCount > 0)
+                await host.PageCore(host.BrowserPageIds.Last()).Profile.ClearBrowsingDataAsync();
+        }
+    }
+
     internal static async Task Run(string output)
     {
         Directory.CreateDirectory(output);
