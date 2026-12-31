@@ -1,3 +1,4 @@
+import ShareComputer from './ShareComputer';
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRightIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, LifebuoyIcon, WindowIcon } from '@heroicons/react/20/solid';
 import { call } from './bridge';
@@ -5,7 +6,7 @@ import './remote-desktop.css';
 
 export { WindowIcon as RemoteDesktopIcon };
 
-export default function RemoteDesktop({ workspace, viewComputers }) {
+export default function RemoteDesktop({ visible, workspace, viewComputers }) {
   const [busy, setBusy] = useState('');
   const [devices, setDevices] = useState(null);
   const [message, setMessage] = useState('');
@@ -16,13 +17,15 @@ export default function RemoteDesktop({ workspace, viewComputers }) {
   const [external, setExternal] = useState(false);
   const useExternal = client === 'external' || external;
   useEffect(() => {
+    if (!visible) return;
+    setClient(null);
     let active = true;
     call('desktop.client', { workspace }).then(
       result => { if (active) { setClient(result.client); setPicker(result.picker); } },
       () => { if (active) setError('Could not find a browser for remote desktop.'); },
     );
     return () => { active = false; };
-  }, [workspace]);
+  }, [workspace,visible]);
 
   async function open(action, id) {
     if (busy) return;
@@ -61,6 +64,7 @@ export default function RemoteDesktop({ workspace, viewComputers }) {
         </div>
         <button className="station-button" disabled={!!busy} onClick={viewComputers}>View computers</button>
       </section>
+      <ShareComputer workspace={workspace} />
     </div>
     <h2 className="remote-options">Other connections</h2>
     {client && client !== 'external' && <div className="remote-browser">

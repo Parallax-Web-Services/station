@@ -9,13 +9,29 @@ internal static class LiveSignInChecks
 {
     // Explicit check only. Use a new, non-enrolled WebView profile and never
     // export query strings, device names, session data or page content.
-    internal static async Task CheckAccount(string output, bool positronic)
+    internal static async Task CheckAccount(string output, string app)
     {
         Directory.CreateDirectory(output);
-        string address = positronic ? StationWebHost.PositronicDashboard : StationWebHost.ComputersAddress;
-        string proof = positronic
-            ? "document.readyState === 'complete' && !!document.body && !document.querySelector('input[type=password]')"
-            : "!!document.querySelector('#devices') && document.querySelector('#error')?.textContent === '' && ['', 'No computers linked yet.'].includes(document.querySelector('#empty')?.textContent)";
+        string address = app switch {
+            "plexus" => StationWebHost.PlexusSignIn,
+            "unravel" => "https://unravel.tools/dashboard",
+            "positronic" => StationWebHost.PositronicDashboard,
+            "computers" => StationWebHost.ComputersAddress,
+            _ => throw new ArgumentException("Unknown account check.")
+        };
+        bool Arrived(Uri actual)
+        {
+            if (app is "plexus" or "unravel")
+                return actual.GetLeftPart(UriPartial.Authority)==new Uri(address).GetLeftPart(UriPartial.Authority)
+                    && actual.AbsolutePath is "/dashboard" or "/portal" or "/auth/parallax/confirm";
+            return actual.GetLeftPart(UriPartial.Path).TrimEnd('/') == address;
+        }
+        // Never click account creation or linking. The confirmation page is a successful handoff.
+        string proof = app switch {
+            "plexus" or "unravel" => "document.readyState === 'complete' && !!document.querySelector('form[action=\"/auth/parallax/confirm\"] button[name=intent],#app')",
+            "positronic" => "document.readyState === 'complete' && !!document.body && !document.querySelector('input[type=password]')",
+            _ => "!!document.querySelector('#devices') && document.querySelector('#error')?.textContent === '' && ['', 'No computers linked yet.'].includes(document.querySelector('#empty')?.textContent)"
+        };
         string profile = Path.Combine(output, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(profile, "fixture"));
         using var runtime = new StationRuntime(null);
@@ -47,13 +63,13 @@ internal static class LiveSignInChecks
                 for (int i=0; i<100; i++)
                 {
                     if (Uri.TryCreate(core.Source, UriKind.Absolute, out var actual) &&
-                        actual.GetLeftPart(UriPartial.Path).TrimEnd('/') == address &&
+                        Arrived(actual) &&
                         await core.ExecuteScriptAsync(proof) == "true")
                     { loaded = true; break; }
                     await Task.Delay(150);
                 }
                 if (failed || !loaded || host.ExternalNavigations.Count != 0 || host.TestBrowserLaunches.Count != 0) throw new IOException();
-                File.AppendAllText(Path.Combine(output, "status.txt"), (positronic ? "Positronic loaded" : "Computers loaded") + Environment.NewLine);
+                File.AppendAllText(Path.Combine(output, "status.txt"), (app+" loaded") + Environment.NewLine);
             }
         }
         finally

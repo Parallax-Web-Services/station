@@ -1,13 +1,25 @@
 # Remote desktop
 
-## Share a screen with your Parallax account
+## Share your Windows PC with Shuttle or Station
+
+1. Sign in to the same Parallax account on both devices. Older connections may need to reconnect once to enable shared sign-in.
+2. On Windows, open **Remote desktop → Enable sharing**. Confirm availability locally and keep the tab open. The floating Station window always offers **Stop sharing**.
+3. In Shuttle open **Computers**. In Station use **Remote desktop → View computers**. Select the online PC and request viewing or keyboard and mouse control.
+4. Review the request on the PC. Only approve your own request. Choose **Allow once** or explicitly trust the signed-in device for this level of access during this sharing period. Browser requests always require approval. Viewing permission cannot be upgraded to control without approval.
+5. **Disconnect** ends this session. **Revoke trust** also forgets trusted devices. **Stop sharing**, locking Windows, closing the tab or changing workspaces ends sharing and clears trust. A disconnected PC may appear online for up to 24 seconds.
+
+The host shares the primary display at up to 1440 pixels wide. The optional control channel accepts sequenced pointer and keyboard events. Control leases expire after five seconds without renewal. A display change or loss of the signaling heartbeat stops sharing. Sessions last up to one hour. This preview does not wake a sleeping PC or unlock Windows.
+
+The account service handles presence and temporary signaling. WebRTC carries screen and input over a direct connection or the Parallax TURN relay, using short-lived credentials. The browser tests use synthetic frames and an input recorder. Physical keyboard and pointer delivery from a phone still needs an attended device check.
+
+## Share a window from a browser
 
 1. Open **Remote desktop → View computers**. Station opens the account page in a workspace tab, including when external browsing is selected. In Parallax Chromium, choose **Remote desktop → Your computers**.
 2. On each computer, use the same Parallax account, choose a recognizable name and click **Add computer**. Keep the page open on the computer that will share its screen.
 3. On the viewing computer, choose **Request screen** next to the online computer. On the sharing computer, approve only your own request, choose **Choose a screen**, and select a screen or window in the browser picker.
 4. Choose **Disconnect** on either computer to stop. **Remove** unlinks that browser profile from your account. Closing the page ends sharing and the computer goes offline after its presence expires.
 
-Sharing is view-only. Both computers must be able to establish a direct WebRTC connection. The service stores the computer name and browser registration and exchanges temporary connection descriptions. It receives no screen frames. A remote request expires after 90 seconds and an approved session lasts up to one hour. No unattended access is enabled.
+Browser-hosted sharing is view-only. The account service stores the computer name and a hash of the browser registration. An expired browser registration can be removed from the list.
 
 ## Google and Android options
 

@@ -36,9 +36,9 @@ public partial class App : Application
             }
             return;
         }
-        if (e.Args.Length == 2 && e.Args[0] is "--check-computers" or "--check-positronic")
+        if (e.Args.Length == 2 && e.Args[0] is "--check-computers" or "--check-positronic" or "--check-plexus" or "--check-unravel")
         {
-            try { await LiveSignInChecks.CheckAccount(e.Args[1], e.Args[0] == "--check-positronic"); Shutdown(0); }
+            try { await LiveSignInChecks.CheckAccount(e.Args[1], e.Args[0][8..]); Shutdown(0); }
             catch (Exception error)
             {
                 File.WriteAllText(Path.Combine(e.Args[1], "failure.txt"), error.GetType().Name);

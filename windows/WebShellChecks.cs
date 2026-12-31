@@ -243,6 +243,9 @@ internal static class WebShellChecks
         }
         await RejectRemote("desktop.access", new { workspace = "other-workspace" }, "workspace changed");
         await RejectRemote("desktop.launch", new { workspace = host.Runtime.ContextKey }, "Unknown remote desktop action");
+        await RejectRemote("desktop.host.enable", new { workspace = host.Runtime.ContextKey }, "Sign in to Station");
+        await RejectRemote("desktop.host.frame", new { workspace = host.Runtime.ContextKey }, "Enable sharing");
+        await RejectRemote("desktop.host.input", new { workspace = host.Runtime.ContextKey }, "Enable sharing");
         string[] destinations = { "https://remotedesktop.google.com/access", "https://remotedesktop.google.com/support" };
         await RejectRemote("desktop.access", new { workspace = host.Runtime.ContextKey, client = StationBrowser.Parallax }, "browser changed");
         await Click(".tab-pane.active .remote-desktop button", "Open in default browser");

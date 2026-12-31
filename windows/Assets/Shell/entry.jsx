@@ -424,7 +424,7 @@ function App() {
       {tab.type === 'project' && <Project data={projectData[`${tab.workspace}:${tab.projectId}`]} selectedTask={tab.task} active={tab.id === active && tab.workspace === context} identity={workspace} run={run} refresh={() => loadProject(workspace, tab.projectId)} onSelectTask={task => setTabs(previous => previous.map(item => item.id === tab.id ? { ...item, task } : item))} openWorkstream={openWorkstream} />}
       {tab.type === 'workstream' && <Workstream id={tab.resourceId} active={tab.id === active && tab.workspace === context} workspace={workspace} run={run} onVisits={setVisits} openBrowser={openBrowser} openTerminal={() => openPage('terminal', 'Terminal')} onDecision={setDecision} />}
       {tab.type === 'terminal' && <Terminals active={tab.id === active && tab.workspace === context} context={tab.workspace} run={run} />}
-      {tab.type === 'remote' && tab.id === active && tab.workspace === context && <RemoteDesktop workspace={context} viewComputers={() => openBrowser('https://slipstream.codes/station/computers','Your computers',{forceInside:true})} />}
+      {tab.type === 'remote' && tab.workspace === context && <RemoteDesktop visible={tab.id === active} workspace={context} viewComputers={() => openBrowser('https://slipstream.codes/station/computers','Your computers',{forceInside:true})} />}
       {tab.type === 'integrations' && <div className="station-page integrations-page">
         <Heading eyebrow="STATION" title="Integrations">Manage connections between your apps and this PC.</Heading>
         <Kontakt active={tab.id === active} openUnravel={() => openApplication('https://unravel.tools/dashboard','UNRAVEL')} />

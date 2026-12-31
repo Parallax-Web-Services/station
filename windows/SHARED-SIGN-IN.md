@@ -1,6 +1,14 @@
 # Station shared application sign-in
 
-Status: deployed and enabled on Nexus and Slipstream on 2026-11-15. Windows build and smoke checks pass. The live HTTPS handoff, secure session cookie, origin allowlist, anonymous access rejection, and unbound ticket rejection pass. Authenticated native Windows checks now pass for Quark and Continuum using both a separate profile and the existing saved browser profile. The real React app-opening path reaches both app pages with visible WebViews, no login documents, no external login handoffs, and no shell error notice.
+## Network sign-in
+
+The Windows client uses the active Station profile. Shuttle opens a separate first-party app window with a fresh browser profile. Both exchange a session-bound challenge for access through Nexus. A Shuttle browser return also requires a matching state and proof from the initiating device. A manual code remains available when a browser cannot return to the app.
+
+Plexus and Unravel use confidential OAuth clients with PKCE and the identity-only scope. Each app verifies the issuer and verified subject, then releases the temporary provider grant. A new account requires explicit confirmation. A matching local email requires a signed-in local session or the app password before linking. Later sign-ins use the issuer and subject. Standalone web sign-in still works.
+
+The explicit Windows checks `--check-plexus`, `--check-unravel`, `--check-positronic` and `--check-computers` take a fresh output directory. They use the saved account in a new test profile, verify two in-app opens and clear that profile. They stop at any account confirmation and never enroll or control a device.
+
+## Windows handoff
 
 Station's existing credential is a Slipstream Sanctum token. It cannot authenticate Quark, Continuum or Nexus directly. Default-browser cookies are not available to embedded WebView2 profiles.
 

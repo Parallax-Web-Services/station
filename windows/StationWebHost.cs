@@ -16,7 +16,9 @@ public sealed partial class StationWebHost : Grid, IDisposable
     internal const string ComputersAddress = "https://slipstream.codes/station/computers";
     internal const string PositronicDashboard = "https://positronic.app/dashboard";
     private static bool NeedsAccount(Uri address) =>
-        address.GetLeftPart(UriPartial.Path).TrimEnd('/') is ComputersAddress or PositronicDashboard;
+        address.GetLeftPart(UriPartial.Path).TrimEnd('/') is ComputersAddress or PositronicDashboard or PlexusOAuth or UnravelOAuth;
+    private const string PlexusOAuth = "https://plexus.team/auth/parallax";
+    private const string UnravelOAuth = "https://unravel.tools/auth/parallax";
     internal const string PlexusSignIn = "https://plexus.team/login?surface=station";
     private const string AskAddress = "https://my.parallax.link/station/ask";
     private readonly ChatProviders chatProviders;
@@ -111,6 +113,8 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 using var document = JsonDocument.Parse(e.WebMessageAsJson); var message = document.RootElement;
                 if (message.TryGetProperty("type",out var type) && type.GetString() == "ready") { ready.TrySetResult(true); return; }
                 id = message.GetProperty("id").GetString(); string method = message.GetProperty("method").GetString()!; var p = message.GetProperty("params").Clone();
+                if (method is "auth.logout" or "auth.exchange" or "workspace.select" or "window.detach")
+                    StopSharing();
                 object? result;
                 if (method.StartsWith("kontakt.", StringComparison.Ordinal)) result = await KontaktAction(method, p);
                 else if (method == "window.detach") result = await Detach(p);
@@ -275,6 +279,9 @@ public sealed partial class StationWebHost : Grid, IDisposable
         if (!p.TryGetProperty("workspace", out var scope) || scope.GetString() != Runtime.ContextKey)
             throw new InvalidOperationException("Your workspace changed. Open Remote desktop again.");
 
+        if (method.StartsWith("desktop.host.",StringComparison.Ordinal))
+            return await HostAction(method,p);
+
         // Never accept a URL, executable, serial number or command line from the shell.
         switch (method)
         {
@@ -344,6 +351,11 @@ public sealed partial class StationWebHost : Grid, IDisposable
             if (p.TryGetProperty("workspace",out var requested) && requested.GetString() != workspace)
                 throw new InvalidOperationException("The workspace changed. Open the app again in the selected workspace.");
             var uri = Runtime.ApplicationAddress(StationServices.ValidateWebAddress(p.GetProperty("url").GetString()!),workspace);
+            if ((!isolated || LiveSignInCheck) && Runtime.SharedSignInAvailable && Runtime.Workspace?.Origin == "https://slipstream.codes")
+            {
+                if (uri.AbsoluteUri == PlexusSignIn) uri = new Uri(PlexusOAuth);
+                if (uri.AbsoluteUri == "https://unravel.tools/dashboard") uri = new Uri(UnravelOAuth);
+            }
             if ((StationServices.IsAuthenticationAddress(uri) && uri.AbsoluteUri != PlexusSignIn) || (Runtime.Store.State.BrowserLinkMode == "external" && !(p.TryGetProperty("forceInside",out var force) && force.ValueKind == JsonValueKind.True))) { await OpenExternal(uri); return new { external = true }; }
             if (NeedsAccount(uri) && (!isolated || LiveSignInCheck) &&
                 (!Runtime.SharedSignInAvailable || Runtime.Workspace?.Origin != "https://slipstream.codes"))
@@ -434,7 +446,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 if (page.RequiresBrowser(next)) { RequireAuthentication(page,key,next); break; }
                 page.RequestedUrl = next.AbsoluteUri; page.AuthenticationRequired = false;
                 Send(new { type = "browser.state",id = key,workspace = page.Workspace,authenticationRequired = false,error = (string?)null });
-                if (page.WebLink || page.IsPlexusLogin(next.AbsoluteUri) || !await SharedSignIn(page,next)) core.Navigate(next.AbsoluteUri); break;
+                if (page.WebLink || page.IsAppLogin(next.AbsoluteUri) || !await SharedSignIn(page,next)) core.Navigate(next.AbsoluteUri); break;
             case "browser.external": await OpenExternal(page.Validate(page.AuthenticationRequired ? page.RequestedUrl : core.Source)); break;
             case "browser.back": if (core.CanGoBack) core.GoBack(); break;
             case "browser.forward": if (core.CanGoForward) core.GoForward(); break;
@@ -499,7 +511,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
     }
     private async Task<bool> TryAppAuthentication(RemoteView page,string id)
     {
-        if(isolated || !Uri.TryCreate(page.RequestedUrl,UriKind.Absolute,out var target) || target.Scheme!="https" || target.GetLeftPart(UriPartial.Authority)!="https://unravel.tools") return false;
+        if(isolated || page.RequestedUrl == UnravelOAuth || !Uri.TryCreate(page.RequestedUrl,UriKind.Absolute,out var target) || target.Scheme!="https" || target.GetLeftPart(UriPartial.Authority)!="https://unravel.tools") return false;
         bool opened = false;
         page.AuthCancellation = new CancellationTokenSource();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(page.AuthCancellation.Token); timeout.CancelAfter(TimeSpan.FromSeconds(180));
@@ -545,7 +557,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
     private static readonly HashSet<string> FirstPartyOrigins = new(StringComparer.OrdinalIgnoreCase)
     {
         "https://continuum.ceo", "https://slipstream.codes", "https://plexus.team", "https://positronic.app",
-        "https://my.parallaxweb.services", "https://nebula.parallax.link", "https://nucleus.parallax.link", "https://my.parallax.link"
+        "https://my.parallaxweb.services", "https://nebula.parallax.link", "https://nucleus.parallax.link", "https://my.parallax.link", "https://unravel.tools", "https://pulsar.parallax.link"
     };
     // These routes may redirect through existing OAuth without showing a login document.
     // NavigationCompleted keeps any rendered authentication screen outside Station.
@@ -556,6 +568,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
     private static readonly SemaphoreSlim SharedSignInGate = new(1,1);
     private async Task<bool> SharedSignIn(RemoteView page,Uri destination,CancellationToken cancellation = default)
     {
+        if (destination.Host == "unravel.tools" && destination.AbsoluteUri != UnravelOAuth) return false;
         if ((isolated && !LiveSignInCheck) || !Runtime.SharedSignInAvailable || !FirstPartyOrigins.Contains(destination.GetLeftPart(UriPartial.Authority))) return false;
         await SharedSignInGate.WaitAsync(cancellation);
         const string nexus = "https://my.parallaxweb.services";
@@ -571,7 +584,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
             if(!await NavigateAndWait(core,prepare,()=>core.Navigate(prepare),prepareTimeout.Token))
                 throw new IOException("The shared sign-in navigation did not finish. Open the app again to retry.");
             var landed = new Uri(core.Source);
-            if (landed.GetLeftPart(UriPartial.Authority) == destination.GetLeftPart(UriPartial.Authority) && !StationServices.IsAuthenticationAddress(landed)) { page.SharedSession = true; return true; }
+            if (landed.GetLeftPart(UriPartial.Authority) == destination.GetLeftPart(UriPartial.Authority) && (!StationServices.IsAuthenticationAddress(landed) || page.IsAppLogin(landed.AbsoluteUri))) { page.SharedSession = true; return true; }
             if (new Uri(core.Source).GetLeftPart(UriPartial.Authority) != nexus) throw new InvalidOperationException("Unexpected shared sign-in destination.");
             string raw = await core.ExecuteScriptAsync("document.querySelector('meta[name=station-challenge]')?.content||null");
             string? challenge = JsonSerializer.Deserialize<string>(raw);
@@ -730,7 +743,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 page.RequestBody?.Dispose(); page.RequestBody = null;
                 if (page.AuthenticationRequired) return;
                 if (Uri.TryCreate(core.Source,UriKind.Absolute,out var completedUri) &&
-                    completedUri.Scheme is "http" or "https" && !page.IsPlexusLogin(core.Source) && (e.HttpStatusCode is 401 or 403 || (e.IsSuccess && page.RequiresBrowser(completedUri))))
+                    completedUri.Scheme is "http" or "https" && !page.IsAppLogin(core.Source) && (e.HttpStatusCode is 401 or 403 || (e.IsSuccess && page.RequiresBrowser(completedUri))))
                 {
                     page.Owner.RequireAuthentication(page,id,completedUri);
                     return;
@@ -738,7 +751,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 try
                 {
                     // Keep the surface hidden until a credential form has been ruled out.
-                    if (e.IsSuccess && core.Source != "about:blank" && !page.IsPlexusLogin(core.Source) && await core.ExecuteScriptAsync("!!document.querySelector('input[type=password]')") == "true")
+                    if (e.IsSuccess && core.Source != "about:blank" && !page.IsAppLogin(core.Source) && await core.ExecuteScriptAsync("!!document.querySelector('input[type=password]')") == "true")
                     { page.Owner.RequireAuthentication(page,id,page.Validate(core.Source)); return; }
                     // Older Ask deployments expose the task API but only a single-request UI.
                     // Install the same chat client in that page, without a native message handler.
@@ -785,6 +798,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
     public void Dispose()
     {
         if (disposed) return;
+        StopSharing();
         disposed = true;
         foreach (var pending in openingAsk.Values.ToArray()) pending.Cancellation.Cancel();
         Runtime.Dispose();
@@ -801,9 +815,10 @@ public sealed partial class StationWebHost : Grid, IDisposable
     {
         public bool WebLink { get; } = webLink;
         public Uri Validate(string address) => WebLink ? StationLinks.WebAddress(address) : StationServices.ValidateWebAddress(address);
-        public bool IsPlexusLogin(string address) => !WebLink && RequestedUrl == PlexusSignIn &&
-            address is PlexusSignIn or "https://plexus.team/login";
-        public bool RequiresBrowser(Uri uri) => (StationServices.IsAuthenticationAddress(uri) && !IsPlexusLogin(uri.AbsoluteUri))
+        public bool IsAppLogin(string address) => !WebLink && (
+            (RequestedUrl == PlexusSignIn && address is PlexusSignIn or "https://plexus.team/login")
+            || (SharedSession && RequestedUrl is PlexusOAuth or UnravelOAuth && address == RequestedUrl + "/confirm"));
+        public bool RequiresBrowser(Uri uri) => (StationServices.IsAuthenticationAddress(uri) && !IsAppLogin(uri.AbsoluteUri))
             || (WebLink && uri.Host == "remotedesktop.google.com");
         public FrameworkElement Control { get; } = control;
         public IWebView2 WebView { get; } = (IWebView2)control;

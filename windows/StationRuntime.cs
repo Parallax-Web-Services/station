@@ -48,6 +48,13 @@ public sealed class StationRuntime : IDisposable
         foreach (var t in terminals.Values.Where(t => t.Workspace == workspace).ToArray())
         { terminals.Remove(t.Id); t.Ready = false; t.InFlight = false; target.terminals.Add(t.Id,t); }
     }
+    internal Task<JsonElement> ComputerSignal(string path, object body)
+    {
+        if (isolated || Workspace?.Origin != "https://slipstream.codes")
+            throw new InvalidOperationException("Connect your Parallax account first.");
+        return Api.WriteAsync("station/computers" + path, Workspace, body);
+    }
+
     internal async Task<string> SharedSessionTicket(string challenge)
     {
         var response = await Api.WriteAsync("station/session",Workspace ?? throw new InvalidOperationException("Connect Station first."),new { challenge });

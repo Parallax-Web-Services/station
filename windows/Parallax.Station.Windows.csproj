@@ -16,6 +16,7 @@
   <ItemGroup>
     <EmbeddedResource Include="chromium-preview.json" LogicalName="chromium-preview.json" Condition="'$(StationChromiumPreview)' == 'True'" />
     <Compile Remove="DesktopViewHost\**\*.cs" />
+    <Compile Include="DesktopViewHost\DesktopCapture.cs;DesktopViewHost\DesktopControl.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <EmbeddedResource Include="KontaktFetch.py" LogicalName="KontaktFetch.py" />
     <Content Include="..\artifacts\kontakt-worker.json" Condition="Exists('..\artifacts\kontakt-worker.json')" Link="kontakt-worker.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
