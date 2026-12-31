@@ -9,9 +9,13 @@ internal static class LiveSignInChecks
 {
     // Explicit check only. Use a new, non-enrolled WebView profile and never
     // export query strings, device names, session data or page content.
-    internal static async Task CheckComputers(string output)
+    internal static async Task CheckAccount(string output, bool positronic)
     {
         Directory.CreateDirectory(output);
+        string address = positronic ? StationWebHost.PositronicDashboard : StationWebHost.ComputersAddress;
+        string proof = positronic
+            ? "document.readyState === 'complete' && !!document.body && !document.querySelector('input[type=password]')"
+            : "!!document.querySelector('#devices') && document.querySelector('#error')?.textContent === '' && ['', 'No computers linked yet.'].includes(document.querySelector('#empty')?.textContent)";
         string profile = Path.Combine(output, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(profile, "fixture"));
         using var runtime = new StationRuntime(null);
@@ -20,7 +24,9 @@ internal static class LiveSignInChecks
         var window = new MainWindow(profile, runtime);
         var host = window.WebHost;
         host.LiveSignInCheck = true;
+        bool failed = false;
         host.SignInTrace = value => {
+            if (value.StartsWith("Shared sign-in failure:")) failed = true;
             if (value.StartsWith("Navigation ") && Uri.TryCreate(value.Split(' ').Last(), UriKind.Absolute, out var uri))
                 value = "Navigation " + uri.Host;
             else if (!value.StartsWith("Completed ") && value != "Scoped session ticket received")
@@ -35,19 +41,19 @@ internal static class LiveSignInChecks
         {
             for (int pass=0; pass<2; pass++)
             {
-                await host.CheckApplication(StationWebHost.ComputersAddress);
+                await host.CheckApplication(address);
                 var core = host.PageCore(host.BrowserPageIds.Last());
                 bool loaded = false;
                 for (int i=0; i<100; i++)
                 {
                     if (Uri.TryCreate(core.Source, UriKind.Absolute, out var actual) &&
-                        actual.GetLeftPart(UriPartial.Path) == StationWebHost.ComputersAddress &&
-                        await core.ExecuteScriptAsync("!!document.querySelector('#devices') && document.querySelector('#error')?.textContent === '' && ['', 'No computers linked yet.'].includes(document.querySelector('#empty')?.textContent)") == "true")
+                        actual.GetLeftPart(UriPartial.Path).TrimEnd('/') == address &&
+                        await core.ExecuteScriptAsync(proof) == "true")
                     { loaded = true; break; }
                     await Task.Delay(150);
                 }
-                if (!loaded || host.ExternalNavigations.Count != 0 || host.TestBrowserLaunches.Count != 0) throw new IOException();
-                File.AppendAllText(Path.Combine(output, "status.txt"), "Computers loaded" + Environment.NewLine);
+                if (failed || !loaded || host.ExternalNavigations.Count != 0 || host.TestBrowserLaunches.Count != 0) throw new IOException();
+                File.AppendAllText(Path.Combine(output, "status.txt"), (positronic ? "Positronic loaded" : "Computers loaded") + Environment.NewLine);
             }
         }
         finally

@@ -14,6 +14,9 @@ public sealed partial class StationWebHost : Grid, IDisposable
     internal const string Address = "https://station-shell.invalid/index.html";
     internal bool TestAccountPages { get; set; }
     internal const string ComputersAddress = "https://slipstream.codes/station/computers";
+    internal const string PositronicDashboard = "https://positronic.app/dashboard";
+    private static bool NeedsAccount(Uri address) =>
+        address.GetLeftPart(UriPartial.Path).TrimEnd('/') is ComputersAddress or PositronicDashboard;
     internal const string PlexusSignIn = "https://plexus.team/login?surface=station";
     private const string AskAddress = "https://my.parallax.link/station/ask";
     private readonly ChatProviders chatProviders;
@@ -342,7 +345,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 throw new InvalidOperationException("The workspace changed. Open the app again in the selected workspace.");
             var uri = Runtime.ApplicationAddress(StationServices.ValidateWebAddress(p.GetProperty("url").GetString()!),workspace);
             if ((StationServices.IsAuthenticationAddress(uri) && uri.AbsoluteUri != PlexusSignIn) || (Runtime.Store.State.BrowserLinkMode == "external" && !(p.TryGetProperty("forceInside",out var force) && force.ValueKind == JsonValueKind.True))) { await OpenExternal(uri); return new { external = true }; }
-            if (uri.GetLeftPart(UriPartial.Path) == ComputersAddress && (!isolated || LiveSignInCheck) &&
+            if (NeedsAccount(uri) && (!isolated || LiveSignInCheck) &&
                 (!Runtime.SharedSignInAvailable || Runtime.Workspace?.Origin != "https://slipstream.codes"))
                 return new { connect = true };
             if (p.TryGetProperty("askId",out var askId))
@@ -476,9 +479,9 @@ public sealed partial class StationWebHost : Grid, IDisposable
         if(!Uri.TryCreate(page.RequestedUrl,UriKind.Absolute,out var requested) || requested.Scheme!="https") page.RequestedUrl=login.AbsoluteUri;
         page.AuthenticationRequired = true; page.Control.Visibility = Visibility.Collapsed;
         Send(new { type = "browser.state",id,workspace = page.Workspace,authenticationRequired = true,error = (string?)null,loading = false });
-        // A failed computer-list sign-in should return to account setup.
+        // If a workspace launch cannot use Nexus, return to account setup.
         // A separate browser profile cannot establish this workspace session.
-        if (!page.WebLink && requested?.GetLeftPart(UriPartial.Path) == ComputersAddress)
+        if (!page.WebLink && requested is not null && NeedsAccount(requested))
         {
             Send(new { type = "account.connect", workspace = page.Workspace });
             return;
@@ -548,6 +551,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
     // NavigationCompleted keeps any rendered authentication screen outside Station.
     private static bool IsSilentSignInRoute(Uri uri) =>
         uri.GetLeftPart(UriPartial.Authority) == "https://my.parallaxweb.services" && uri.AbsolutePath == "/oauth/authorize"
+        || uri.GetLeftPart(UriPartial.Path).TrimEnd('/') == PositronicDashboard + "/login"
         || FirstPartyOrigins.Contains(uri.GetLeftPart(UriPartial.Authority)) && uri.AbsolutePath.TrimEnd('/') == "/login";
     private static readonly SemaphoreSlim SharedSignInGate = new(1,1);
     private async Task<bool> SharedSignIn(RemoteView page,Uri destination,CancellationToken cancellation = default)

@@ -138,7 +138,11 @@ To open web links from other Windows applications in Station, run the copy of St
 
 Windows web links open in regular Station tabs, even when outgoing links are set to open externally. These tabs use a separate browser profile per workspace. They have no workspace cookies, shared sign-in, team URL rewriting, Ask scripts or native bridge. HTTP pages show **Not secure**. The app catalog, workspace addresses and bookmark handler still require HTTPS. Link activation does not auto-start the Kontakt worker.
 
-**Plexus** on Home opens the Plexus sign-in form inside the current workspace. It submits directly to Plexus. The Station shell has no access to credentials or native bridge on that page. **Remote desktop → View computers** also stays inside the workspace and uses your Parallax account. Neither choice changes your Windows defaults.
+These actions stay in the current workspace even when outgoing links open in another browser.
+
+- **Home → Positronic** opens the dashboard through your Parallax account. Station uses the existing Nexus session or takes you to Connect if the workspace needs a new grant.
+- **Home → Plexus** opens the Plexus sign-in form. It submits directly to Plexus. The page has no access to Station’s native bridge.
+- **Remote desktop → View computers** uses your Parallax account. You can still choose Google separately for one-time support.
 
 **Open web links from Station in** controls outbound links separately. Most sign-ins, external toolbar actions and the Chrome Remote Desktop fallback use your existing default browser. When Station itself handles the protocol, choose another browser in the Windows picker. The [packaged Parallax Chromium browser](../docs/REMOTE-DESKTOP.md#package-the-full-browser-on-windows) takes priority for Remote desktop. Select **Use another browser** on that page to choose the external session instead.
 

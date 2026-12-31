@@ -63,3 +63,5 @@ The project targets `net8.0-windows10.0.19041.0` to include the Windows SDK proj
 The Windows regression now captures the complete WPF visual and checks that the fixture app's white pixels actually appear over the shell. Live Quark and Continuum checks also save full composed-window images, in addition to page-only captures and DOM metrics. Navigation-only and accessibility-only receipts do not prove that a page is painted.
 
 Final installed-process verification: PID 60868. A DPI-aware desktop capture shows the Finance page painted inside the running Station window. See `quark-running-window.png` in the local Windows evidence directory.
+
+The opt-in Windows checks `--check-positronic <output-directory>` and `--check-computers <output-directory>` use the saved Station connection with a temporary WebView profile. Each opens its destination twice to test both a fresh session and a returning one. The checks record navigation hosts and completion statuses, reject external browser launches and clear the test profile’s browsing data. The computers check never enrolls a device or starts a sharing session.

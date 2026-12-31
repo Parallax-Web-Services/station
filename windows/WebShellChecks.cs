@@ -504,7 +504,7 @@ internal static class WebShellChecks
         if (host.BrowserPageCount!=initialIds.Length+1 || host.ExternalNavigations.Count!=beforeWeb+2)
             throw new InvalidOperationException("Sign-in or Remote Desktop opened inside an embedded web profile.");
         await Rpc("browser.preferences.save",new { linkMode="station" });
-        // Exercise both real shell actions against local, account-free documents.
+        // Exercise the real shell actions against local, account-free documents.
         host.TestAccountPages = true;
         async Task CheckAccountPage(string expected)
         {
@@ -527,6 +527,10 @@ internal static class WebShellChecks
         await Wait("!!document.querySelector('.home-apps [data-product=plexus]')", "Plexus was not on Home.");
         await Script("document.querySelector('.home-apps [data-product=plexus]').click()");
         await CheckAccountPage(StationWebHost.PlexusSignIn);
+        await Click(".primary-nav button","HomeCtrl K");
+        await Wait("!!document.querySelector('.home-apps [data-product=positronic]')", "Positronic was not on Home.");
+        await Script("document.querySelector('.home-apps [data-product=positronic]').click()");
+        await CheckAccountPage(StationWebHost.PositronicDashboard);
         host.TestAccountPages = false;
         await Rpc("browser.preferences.save",new { linkMode="station" });
         // Preserve the existing independent-process journal acceptance gate.
@@ -581,6 +585,7 @@ public sealed partial class StationWebHost
         core.WebResourceRequested += (_, e) => {
             string? html = e.Request.Uri switch {
                 PlexusSignIn => "<body data-fixture='account'><form><input type=password></form>",
+                PositronicDashboard => "<body data-fixture='account'><h1>Positronic</h1>",
                 ComputersAddress => "<body data-fixture='account'><h1>Your computers</h1>",
                 _ => null,
             };

@@ -140,7 +140,7 @@ function App() {
     }
     const result = await call('browser.open', { url, workspace: context, forceInside: openingAsk || options.forceInside === true });
     if (result.connect) {
-      setNotice('Connect your Parallax account to view your computers.');
+      setNotice('Connect your Parallax account to open this page.');
       openPage('connect', 'Connect SLIPSTREAM');
       return;
     }
@@ -158,7 +158,9 @@ function App() {
     try{
       if (url === 'https://plexus.team' || url === 'https://plexus.team/')
         return await openBrowser('https://plexus.team/login?surface=station', title, { forceInside: true });
-      return await openBrowser(url,title);
+      if (url === 'https://positronic.app' || url === 'https://positronic.app/')
+        return await openBrowser('https://positronic.app/dashboard', title, { forceInside: true });
+      return await openBrowser(url,title,{ forceInside: navigationApps.some(app => app.href === url) });
     }finally{openingRequests.current.delete(request);setOpeningApps(new Set(openingRequests.current));}
   };
   const askDrafts = useRef(new Map());
