@@ -25,6 +25,8 @@ Build the [Parallax Chromium fork for Windows](https://github.com/Parallax-Web-S
 
 Build from reviewed source or verify the signed input before packaging. The packager checks the product, company, version, libraries and locale, rejects linked files and publishes the browser directory together. These checks detect packaging mistakes. They do not establish who built a binary. The browser lives at `Browser\chrome.exe` alongside `Parallax.Station.exe`. Station never searches PATH, imports a personal browser profile, opens a debugging port or disables the browser sandbox. Keep the browser updated with Station. Check the security baseline and applicable licenses before distribution.
 
+Use a local NTFS destination. The package sets [Chromium’s AppContainer permissions](https://chromium.googlesource.com/chromium/src/+/main/docs/design/sandbox.md) on the `Browser` directory. This gives the two Chromium install capabilities read and execute access to the runtime. It leaves Station, worker files, and browser profiles outside the grant. If you move the app with a tool that drops Windows permissions, package it again at its destination and run the smoke test there.
+
 ### Development preview
 
 A [separate development package](remote-desktop-preview.png) can test the same integration with the [Chromium project's Windows snapshot](https://www.chromium.org/getting-involved/download-chromium/). It is labeled **Chromium preview** and uses its own workspace profiles. This snapshot does not contain the Parallax menu or an automatic updater. Keep personal accounts and real sessions in a maintained browser using **Use another browser** while evaluating it.

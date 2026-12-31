@@ -84,6 +84,25 @@ try {
     if ((Get-Item -LiteralPath (Join-Path $runtime 'chrome.dll')).VersionInfo.ProductVersion -ne $info.ProductVersion) {
         throw 'Executable and browser library versions do not match.'
     }
+    # Match Chromium's chrome/installer/setup/configure_app_container_sandbox.cc.
+    # These two capabilities need RX on the runtime even on secondary drives.
+    # Never grant access to Station, the workspace profile or the worker package.
+    $capabilities = @(
+        'S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-316187997-3786583170-1043257646',
+        'S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-4240214049-4028510897-3317428798'
+    )
+    $grants = $capabilities | ForEach-Object { "*$($_):(OI)(CI)(RX)" }
+    & "$env:SystemRoot\System32\icacls.exe" $stage /grant @grants | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not grant the browser sandbox access to its runtime. Use a local NTFS destination.' }
+    foreach ($file in $exe.FullName,(Join-Path $runtime 'chrome.dll')) {
+        $rules = (Get-Acl -LiteralPath $file).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+        foreach ($capability in $capabilities) {
+            if (!($rules | Where-Object {
+                $_.IdentityReference.Value -eq $capability -and $_.AccessControlType -eq 'Allow' -and
+                $_.FileSystemRights.HasFlag([Security.AccessControl.FileSystemRights]::ReadAndExecute)
+            })) { throw 'The browser files did not inherit sandbox permissions. Use a local NTFS destination.' }
+        }
+    }
     [IO.Directory]::Move($stage,$destination)
     Write-Output "Packaged $($info.ProductName) $($info.ProductVersion) in $destination"
 } finally {
