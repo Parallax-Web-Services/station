@@ -231,6 +231,7 @@ internal static class WebShellChecks
             await Wait("!!document.querySelector('[role=dialog]')","Human decision did not open in React.");
             await Click("[role=dialog] button","Cancel");
         }
+        StationSharingConsentChecks.Run();
         AndroidRemoteChecks.Run();
         await Click(".sidebar-tools button","Remote desktop");
         await Wait("!!document.querySelector('.tab-pane.active .remote-desktop')", "Remote desktop did not open.");

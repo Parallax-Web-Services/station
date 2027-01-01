@@ -10,14 +10,13 @@ namespace Parallax.Station;
 
 public sealed partial class StationWebHost
 {
-    // Authority lives on the local host. Only the server can identify a requesting device.
     private sealed class Share(string workspace, string computer, string page, string revision, DesktopMonitor monitor)
     {
         internal readonly string Workspace = workspace, Computer = computer, Page = page, Revision = revision;
         internal readonly DesktopMonitor Monitor = monitor;
-        internal readonly Dictionary<string, bool> Trust = new();
-        internal string? Request, Viewer, Lease;
-        internal bool Control, Approved, Answered;
+        internal readonly StationSharingConsent Consent = new();
+        internal Window? Prompt;
+        internal string? Lease;
         internal long LastSeen = Environment.TickCount64;
         internal readonly DesktopControl Input = new(computer);
         internal readonly DispatcherTimer Watch = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -26,17 +25,20 @@ public sealed partial class StationWebHost
             SizeToContent=SizeToContent.WidthAndHeight, ShowActivated=false, WindowStartupLocation=WindowStartupLocation.Manual,
             Top=8, Left=8, WindowStyle=WindowStyle.ToolWindow };
         internal ControlRequest Scope => new(Computer, Monitor.Id, Revision, Lease);
-        internal bool Trusted => Viewer != null && Trust.TryGetValue(Viewer, out bool control) && (!Control || control);
-        internal void Reset()
+
+        internal void Release()
         {
             Input.Allowed = false;
-            Request = Viewer = Lease = null;
-            Approved = Control = Answered = false;
+            Lease = null;
+            Prompt?.Close();
+            Prompt = null;
             Stop.Content = "Station available · Stop sharing";
         }
     }
     private Share? sharing;
-    private bool enabling;
+    private string? enablingPage;
+    private Task departure = Task.CompletedTask;
+    private bool waitingToClose;
     [DllImport("user32.dll")] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
     private static bool Unlocked()
@@ -49,25 +51,54 @@ public sealed partial class StationWebHost
     private void SessionChanged(object sender, SessionSwitchEventArgs args) =>
         Dispatcher.BeginInvoke(new Action(StopSharing));
 
-    private async Task EndRequest(Share current)
+    private async Task EndRequest(Share current, bool revoke=false)
     {
-        var request = current.Request;
-        current.Reset();
-        if (request == null || current.Workspace != Runtime.ContextKey) return;
-        try { await Runtime.ComputerSignal("/"+current.Computer+"/stop", new { page=current.Page, session=request }); }
-        catch { /* Local capture and input are already off. The heartbeat will expire. */ }
+        var session = current.Consent.Active?.Id;
+        current.Consent.End(revoke);
+        current.Release();
+        if (session == null || current.Workspace != Runtime.ContextKey) return;
+        try { await Runtime.ComputerSignal("/"+current.Computer+"/stop", new { page=current.Page, session }); }
+        catch (ServiceRequestException error) when (error.StatusCode == 409) { /* Already ended by the viewer. */ }
     }
-    private void StopSharing()
+
+    private async Task MarkAway(Share current)
     {
+        if (current.Workspace != Runtime.ContextKey) return;
+        try { await Runtime.ComputerSignal("/"+current.Computer+"/away", new { page=current.Page }); }
+        catch { /* Local sharing has stopped. Presence also expires without a heartbeat. */ }
+    }
+
+    private async void SharingWindowClosing(object? sender, System.ComponentModel.CancelEventArgs args)
+    {
+        if (sender is not Window owner || disposed) return;
+        if (waitingToClose) { args.Cancel=true; return; }
+        StopSharing();
+        // Closing Station disposes the HTTP client. Give the offline message
+        // a short chance to arrive without delaying local stop or blocking WPF.
+        if (args.Cancel || departure.IsCompleted || Dispatcher.HasShutdownStarted) return;
+        args.Cancel=true;
+        waitingToClose=true;
+        await Task.WhenAny(departure, Task.Delay(1200));
+        waitingToClose=false;
+        if (!disposed && !Dispatcher.HasShutdownStarted && owner.IsLoaded) owner.Close();
+    }
+
+    private void StopSharing() => StopSharing("");
+
+    private void StopSharing(string reason)
+    {
+        if (enablingPage == null && sharing == null) return;
+        enablingPage = null;
+        SystemEvents.SessionSwitch -= SessionChanged;
         if (sharing is not Share current) return;
         sharing = null;
         current.Watch.Stop();
-        SystemEvents.SessionSwitch -= SessionChanged;
-        current.Trust.Clear();
-        _ = EndRequest(current);
+        current.Consent.End(revoke:true);
+        current.Release();
         current.Input.Dispose();
         if (current.Indicator.IsVisible) current.Indicator.Close();
-        Send(new { type="desktop.stopped", workspace=current.Workspace });
+        departure = MarkAway(current);
+        Send(new { type="desktop.stopped", workspace=current.Workspace, page=current.Page, reason });
     }
 
     private void CheckShare(Share current)
@@ -78,133 +109,218 @@ public sealed partial class StationWebHost
             throw new InvalidOperationException("Sharing stopped. Check the display and enable sharing again.");
     }
 
-    private async Task<object> EnableHost()
+    private async Task<object> EnableHost(JsonElement p)
     {
-        if (isolated || enabling || sharing != null || Runtime.Workspace?.Origin!="https://slipstream.codes" ||
-            !Runtime.SharedSignInAvailable || !Unlocked() || Window.GetWindow(this)?.IsActive != true)
+        var owner = Window.GetWindow(this);
+        if (isolated || waitingToClose || enablingPage != null || sharing != null || Runtime.Workspace?.Origin!="https://slipstream.codes" ||
+            !Runtime.SharedSignInAvailable || !Unlocked() || owner?.IsActive != true)
             throw new InvalidOperationException("Sign in to Station on this PC and enable sharing from its active window.");
-        enabling = true;
+        var page = p.GetProperty("page").GetGuid().ToString();
+        var workspace = Runtime.ContextKey;
+        bool Cancelled() => enablingPage != page || disposed || workspace != Runtime.ContextKey || !Unlocked();
+        owner.Closing -= SharingWindowClosing;
+        owner.Closing += SharingWindowClosing;
+        enablingPage = page;
+        SystemEvents.SessionSwitch += SessionChanged;
         try
         {
-            var workspace = Runtime.ContextKey;
-            if (MessageBox.Show(Window.GetWindow(this),
+            // Let the WebView callback return before showing a native dialog.
+            await System.Windows.Threading.Dispatcher.Yield();
+            if (Cancelled() || !owner.IsActive || MessageBox.Show(owner,
                 "Make this PC available on your Parallax account? Requests to see your primary display or control this PC require your approval. Closing the Remote desktop tab or locking Windows ends sharing and clears trust.",
-                "Enable Station sharing", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)!=MessageBoxResult.Yes)
+                "Enable Station sharing", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)!=MessageBoxResult.Yes || Cancelled())
                 return new { enabled=false };
-            var page = Guid.NewGuid().ToString();
-            var data = await Runtime.ComputerSignal("/status", new { page });
+            // Lookup alone must not publish presence until the host can receive requests.
+            var data = await Runtime.ComputerSignal("/status", new { page, hosting=false });
+            if (Cancelled()) return new { enabled=false };
             var local = data.GetProperty("computers").EnumerateArray().FirstOrDefault(c => c.GetProperty("local").GetBoolean());
-            if (disposed || workspace != Runtime.ContextKey || !Unlocked()) throw new InvalidOperationException("Account changed.");
             if (local.ValueKind == JsonValueKind.Undefined)
                 local = await Runtime.ComputerSignal("",new { name=Environment.MachineName });
+            if (Cancelled()) return new { enabled=false };
             string computer = local.GetProperty("id").GetGuid().ToString();
-            if (disposed || workspace != Runtime.ContextKey || !Unlocked()) throw new InvalidOperationException("Account changed.");
             var inventory = DesktopCapture.Inventory(computer);
             var current = sharing = new Share(workspace,computer,page,inventory.Revision,inventory.Monitors.Single(m=>m.Primary));
-            current.Stop.Click += (_,_) => StopSharing();
-            current.Indicator.Closed += (_,_) => { if(sharing==current) StopSharing(); };
+            current.Stop.Click += (_,_) => { if (sharing==current) StopSharing(); };
+            current.Indicator.Closed += (_,_) => { if (sharing==current) StopSharing(); };
             current.Indicator.Content = current.Stop;
             current.Indicator.Show();
-            SystemEvents.SessionSwitch += SessionChanged;
-            current.Watch.Tick += (_,_) => { try { CheckShare(current); } catch { if(sharing==current) StopSharing(); } };
+            current.Watch.Tick += (_,_) => {
+                try { CheckShare(current); }
+                catch { if(sharing==current) StopSharing("Sharing stopped. Check your display and connection before enabling sharing again."); }
+            };
             current.Watch.Start();
             return new { enabled=true, page, computer };
         }
-        catch { StopSharing(); throw; }
-        finally { enabling=false; }
+        catch { if (sharing?.Page==page) StopSharing(); throw; }
+        finally
+        {
+            if (enablingPage==page)
+            {
+                enablingPage=null;
+                if (sharing==null) SystemEvents.SessionSwitch -= SessionChanged;
+            }
+        }
+    }
+
+    // A non-modal local prompt keeps the Stop button and heartbeat responsive.
+    // A replaced or revoked request closes this prompt immediately.
+    private Task<bool> ConfirmRequest(Share current, StationSharingConsent.Request request, bool remember)
+    {
+        var owner=Window.GetWindow(this);
+        if (owner?.IsActive!=true || current.Prompt!=null) return Task.FromResult(false);
+        var action = request.Control ? "see your primary screen and use your keyboard and mouse" : "see your primary screen";
+        var duration = remember ? "This device can reconnect with the same access until you revoke trust, stop sharing or lock Windows." : "Allow this session only.";
+        var prompt = current.Prompt = new Window { Owner=owner, Title="Station screen sharing", Width=415,
+            SizeToContent=SizeToContent.Height, ResizeMode=ResizeMode.NoResize, WindowStartupLocation=WindowStartupLocation.CenterOwner };
+        var panel = new StackPanel { Margin=new Thickness(20) };
+        panel.Children.Add(new TextBlock { Text=$"Allow the requesting device to {action}?", FontSize=17, TextWrapping=TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text=duration+" Only approve a request you initiated.", Margin=new Thickness(0,12,0,16), TextWrapping=TextWrapping.Wrap });
+        var buttons=new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right };
+        var allow=new Button { Content=remember ? "Allow and trust" : "Allow once", Padding=new Thickness(14,6,14,6) };
+        var decline=new Button { Content="Decline", Padding=allow.Padding, Margin=new Thickness(10,0,0,0), IsDefault=true };
+        buttons.Children.Add(allow);
+        buttons.Children.Add(decline);
+        panel.Children.Add(buttons);
+        prompt.Content=panel;
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool accepted=false;
+        allow.Click += (_,_) => { accepted=true; prompt.Close(); };
+        decline.Click += (_,_) => prompt.Close();
+        prompt.PreviewKeyDown += (_,e) => { if (e.Key==System.Windows.Input.Key.Escape) prompt.Close(); };
+        prompt.Closed += (_,_) => {
+            if (current.Prompt==prompt) current.Prompt=null;
+            decision.TrySetResult(accepted);
+        };
+        prompt.Show();
+        decline.Focus();
+        return decision.Task;
+    }
+
+    private async Task<object> PollHost(Share current)
+    {
+        var access=current.Consent;
+        var generation=access.Generation;
+        JsonElement data;
+        try { data=await Runtime.ComputerSignal("/status",new { page=current.Page, hosting=true }); }
+        catch (Exception error) when (generation!=access.Generation && error is not ServiceRequestException { StatusCode:409 })
+        { return new { stale=true }; }
+        CheckShare(current);
+        current.LastSeen=Environment.TickCount64;
+        if (generation!=access.Generation) return new { stale=true };
+        if (!data.GetProperty("computers").EnumerateArray().Any(c=>c.GetProperty("local").GetBoolean() && c.GetProperty("id").GetString()==current.Computer))
+            throw new InvalidOperationException("This computer has been removed.");
+        var signal=data.GetProperty("signal");
+        if (signal.ValueKind==JsonValueKind.Null)
+        {
+            if (access.Active!=null) { access.End(); current.Release(); }
+            return new { signal=(object?)null, count=access.Count };
+        }
+        if (signal.GetProperty("role").GetString()!="host" || signal.GetProperty("computer").GetString()!=current.Computer)
+            throw new InvalidOperationException("Unexpected screen request.");
+        var viewer=signal.GetProperty("viewerId").GetString();
+        if (viewer!=null && (viewer.Length!=64 || !viewer.All(char.IsAsciiHexDigit)))
+            throw new InvalidOperationException("Invalid requesting device.");
+        string mode=signal.GetProperty("mode").GetString()!;
+        if (mode is not ("view" or "control")) throw new InvalidOperationException("Unexpected access level.");
+        string session=signal.GetProperty("id").GetGuid().ToString();
+        var before=access.Active;
+        if (!access.Observe(new(session,viewer,mode=="control"))) return new { stale=true };
+        if (!ReferenceEquals(before,access.Active))
+        {
+            current.Release();
+            current.Stop.Content="Request waiting in Station · Stop sharing";
+        }
+        bool accepted=signal.GetProperty("accepted").GetBoolean();
+        if (accepted && !access.Approved) throw new InvalidOperationException("This window did not approve sharing.");
+        // The shell needs only the ability to offer trust, never a device identifier.
+        return new { signal=new { id=session, mode, accepted, canTrust=viewer!=null,
+            viewerName=signal.GetProperty("viewerName"), sdp=signal.GetProperty("sdp") },
+            trusted=access.Trusted, count=access.Count };
     }
 
     private async Task<object> HostAction(string method, JsonElement p)
     {
-        if (method=="desktop.host.enable") return await EnableHost();
+        if (method=="desktop.host.enable") return await EnableHost(p);
+        if (!isolated && method=="desktop.host.disable" && enablingPage!=null && p.GetProperty("page").GetString()==enablingPage)
+        {
+            StopSharing();
+            return new { stopped=true };
+        }
         if (isolated || sharing is not Share current || p.GetProperty("page").GetString()!=current.Page)
             throw new InvalidOperationException("Enable sharing on this PC first.");
+        var access=current.Consent;
+        var request=access.Active;
+        if (method is not ("desktop.host.disable" or "desktop.host.status" or "desktop.host.revoke") &&
+            (request==null || request.Id!=p.GetProperty("session").GetGuid().ToString()))
+        {
+            if (method=="desktop.host.answer") return new { accepted=false, ended=true };
+            throw new InvalidOperationException("The request ended.");
+        }
         try
         {
             if (method=="desktop.host.disable") { StopSharing(); return new { stopped=true }; }
             CheckShare(current);
             if (method=="desktop.host.revoke")
             {
-                current.Trust.Clear();
-                await EndRequest(current);
+                await EndRequest(current,revoke:true);
                 return new { revoked=true };
             }
-            if (method=="desktop.host.status")
-            {
-                var data = await Runtime.ComputerSignal("/status",new { page=current.Page });
-                CheckShare(current);
-                current.LastSeen = Environment.TickCount64;
-                if (!data.GetProperty("computers").EnumerateArray().Any(c => c.GetProperty("local").GetBoolean() && c.GetProperty("id").GetString()==current.Computer))
-                    throw new InvalidOperationException("This computer has been removed.");
-                var signal = data.GetProperty("signal");
-                if (signal.ValueKind == JsonValueKind.Null)
-                {
-                    current.Reset();
-                    return new { signal=(object?)null, count=current.Trust.Count };
-                }
-                if (signal.GetProperty("role").GetString()!="host" || signal.GetProperty("computer").GetString()!=current.Computer)
-                    throw new InvalidOperationException("Unexpected screen request.");
-                var session = signal.GetProperty("id").GetGuid().ToString();
-                if (current.Request != session)
-                {
-                    current.Reset();
-                    current.Request = session;
-                    current.Viewer = signal.GetProperty("viewerId").GetString();
-                    current.Control = signal.GetProperty("mode").GetString() switch
-                    { "control"=>true, "view"=>false, _=>throw new InvalidOperationException("Unexpected access level.") };
-                }
-                if (signal.GetProperty("accepted").GetBoolean() && !current.Approved)
-                    throw new InvalidOperationException("This window did not approve sharing.");
-                return new { signal, trusted=current.Trusted, count=current.Trust.Count };
-            }
-            string sessionId = p.GetProperty("session").GetGuid().ToString();
-            if (current.Request != sessionId) throw new InvalidOperationException("The request ended.");
+            if (method=="desktop.host.status") return await PollHost(current);
+            if (request==null) throw new InvalidOperationException("The request ended.");
             if (method=="desktop.host.stop") { await EndRequest(current); return new { stopped=true }; }
-            if (method=="desktop.host.approve" && !current.Approved)
+            if (method=="desktop.host.approve" && !access.Approved)
             {
-                var remember = current.Viewer?.Length == 64 && p.GetProperty("remember").GetBoolean();
-                if (!current.Trusted)
+                bool remember=request.Viewer!=null && p.GetProperty("remember").GetBoolean();
+                bool confirmed=!access.Trusted && await ConfirmRequest(current,request,remember);
+                if (current!=sharing || !ReferenceEquals(request,access.Active)) return new { approved=false };
+                CheckShare(current);
+                if (!access.Approve(request,confirmed,remember))
                 {
-                    var level = current.Control ? "view your primary screen and use your keyboard and mouse" : "view your primary screen";
-                    var permission = remember ? " and reconnect with the same permissions until you revoke trust, stop sharing or lock Windows" : " for this session only";
-                    if (Window.GetWindow(this)?.IsActive != true ||
-                        MessageBox.Show(Window.GetWindow(this), $"Allow the requesting device to {level}{permission}? Only approve a request you initiated.",
-                            "Station screen sharing", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-                    {
-                        await EndRequest(current);
-                        return new { approved=false };
-                    }
-                    CheckShare(current);
-                    if (remember) current.Trust[current.Viewer!] = current.Control;
+                    await EndRequest(current);
+                    return new { approved=false };
                 }
-                current.Approved = true;
-                current.Stop.Content = current.Control ? "Control allowed · Stop sharing" : "Screen visible · Stop sharing";
+                current.Stop.Content=request.Control ? "Control allowed · Stop sharing" : "Screen visible · Stop sharing";
                 return new { approved=true };
             }
-            if (!current.Approved) throw new InvalidOperationException("Approve this request on the PC first.");
+            if (!access.Approved) throw new InvalidOperationException("Approve this request on the PC first.");
             if (method=="desktop.host.ice") return await Runtime.ComputerSignal("/ice",new { page=current.Page });
             if (method=="desktop.host.frame")
             {
                 var frame = DesktopCapture.Frame(current.Monitor,1440);
                 return new { frame.Width, frame.Height, frame.Jpeg };
             }
-            if (method=="desktop.host.answer" && !current.Answered)
+            if (method=="desktop.host.answer" && !access.Answered)
             {
-                var result = await Runtime.ComputerSignal("/"+current.Computer+"/answer",new {
-                    page=current.Page, session=sessionId, mode=current.Control ? "control" : "view", sdp=p.GetProperty("sdp").GetString() });
+                JsonElement result;
+                try
+                {
+                    result = await Runtime.ComputerSignal("/"+current.Computer+"/answer",new {
+                        page=current.Page, session=request.Id, mode=request.Control ? "control" : "view", sdp=p.GetProperty("sdp").GetString() });
+                }
+                catch (ServiceRequestException error) when (error.StatusCode==409)
+                {
+                    // The viewer may leave while Station is gathering ICE candidates.
+                    // Only release the pending request, even if a new one has arrived.
+                    if (sharing==current && access.RejectAnswer(request)) current.Release();
+                    return new { accepted=false, ended=true };
+                }
+                if (!ReferenceEquals(request,access.Active)) return new { accepted=false, ended=true };
                 CheckShare(current);
-                if (current.Request != sessionId || !result.GetProperty("accepted").GetBoolean()) throw new InvalidOperationException("Sharing cancelled.");
-                current.Answered = true;
-                return result;
+                if (!result.GetProperty("accepted").GetBoolean() || !access.AcceptAnswer(request))
+                    throw new InvalidOperationException("Sharing cancelled.");
+                return new { accepted=true, count=access.Count };
             }
-            if (current.Control && current.Answered)
+            if (request.Control && access.Answered)
             {
                 if (method=="desktop.host.renew")
                 {
-                    if (current.Lease!=null) return current.Input.Renew(current.Scope);
-                    current.Input.Allowed=true;
-                    var lease=JsonSerializer.SerializeToElement(current.Input.Acquire(current.Scope));
-                    current.Lease=lease.GetProperty("leaseId").GetString();
+                    if (current.Lease!=null) current.Input.Renew(current.Scope);
+                    else
+                    {
+                        current.Input.Allowed=true;
+                        var lease=JsonSerializer.SerializeToElement(current.Input.Acquire(current.Scope));
+                        current.Lease=lease.GetProperty("leaseId").GetString();
+                    }
                     return new { acquired=true };
                 }
                 if (method=="desktop.host.input" && current.Lease!=null)
@@ -221,6 +337,13 @@ public sealed partial class StationWebHost
             }
             throw new InvalidOperationException("The requested action is not approved.");
         }
-        catch { if (sharing == current) StopSharing(); throw; }
+        catch (Exception error)
+        {
+            if (sharing==current && (method=="desktop.host.status" || ReferenceEquals(request,access.Active)))
+                StopSharing(method=="desktop.host.status" && error is ServiceRequestException { StatusCode:409 }
+                    ? "Sharing expired or another Station window is sharing this PC. Check the other window before trying again."
+                    : "Sharing stopped. Check your connection and enable sharing again.");
+            throw;
+        }
     }
 }

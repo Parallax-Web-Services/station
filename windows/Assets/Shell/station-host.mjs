@@ -14,43 +14,55 @@ export function readInput(text, last) {
 
 export class Sharing {
   constructor(rpc, update) {
-    this.rpc=rpc; this.update=update; this.count=0;
+    this.rpc=rpc; this.update=update;
+    this.page=crypto.randomUUID();
+    this.revision=0;
   }
   invoke(method, params={}) {
     return this.rpc('desktop.host.'+method, {page:this.page,session:this.request?.id,...params});
   }
   async enable() {
     const result = await this.invoke('enable');
+    if(this.closed)return;
     if (!result.enabled) return this.disable('',false);
     this.page=result.page;
-    if(this.closed) return this.invoke('disable');
-    this.update({enabled:true, busy:false});
     await this.poll();
+    if(!this.closed)this.update({enabled:true, busy:false});
+  }
+  schedule() {
+    clearTimeout(this.timer);
+    if(!this.closed && !this.polling && !this.ending)
+      this.timer=setTimeout(()=>this.poll(),this.request?2500:4000);
   }
   async poll() {
-    if (this.closed) return;
+    if(this.closed || this.polling || this.ending)return;
+    clearTimeout(this.timer);
+    this.polling=true;
+    const revision=this.revision;
     try {
-      const {signal, trusted, count}=await this.invoke('status');
-      if(this.closed) return;
-      this.update({count});
+      const {signal, trusted, count, stale}=await this.invoke('status');
+      if(this.closed || stale || this.revision!==revision)return;
+      if(Number.isInteger(count))this.update({count});
       if (this.request && this.request.id!==signal?.id) this.clear();
-      if (signal && !this.request && !signal.accepted) {
+      if (signal && !this.request && !signal.accepted && signal.id!==this.ended) {
         this.request=signal;
         this.update({request:signal,stage:'waiting'});
-        if(trusted) await this.approve(false);
+        // Approval, ICE gathering and setup can outlast a heartbeat interval.
+        if(trusted)void this.approve(false);
       }
-    } catch(e) { this.disable(e.message); }
-    if(!this.closed) this.timer=setTimeout(()=>this.poll(),this.request?2500:4000);
+    } catch(e) { if(this.revision===revision)this.disable(e.message); }
+    finally {this.polling=false;this.schedule();}
   }
   async approve(remember) {
     const request=this.request;
     if(this.closed || !request || this.approving || this.pc) return;
-    this.approving=true;
-    this.update({stage:'connecting'});
+    this.approving=request;
+    this.update({stage:'confirming'});
     try {
       const {approved}=await this.invoke('approve',{remember});
       if(this.closed || this.request!==request) return;
       if(!approved) { this.clear(); return; }
+      this.update({stage:'connecting'});
       const config=await this.invoke('ice');
       if(this.closed || this.request!==request) return;
       const pc=this.pc=new RTCPeerConnection(config);
@@ -74,16 +86,16 @@ export class Sharing {
         ctx.drawImage(image,0,0);
         this.frame=setTimeout(()=>draw().catch(failed),130);
       };
-      let answered=false, channel=null, ready=false, sequence=0, inFlight=0;
+      let answered=false, channel=null, ready=false, renewing=false, sequence=0, inFlight=0;
       const renew=async()=>{
-        if(!active() || !answered || channel?.readyState!=='open' || this.renewing) return;
-        this.renewing=true;
+        if(!active() || !answered || channel?.readyState!=='open' || renewing) return;
+        renewing=true;
         try {
           await this.invoke('renew');
           ready=active();
           if(ready)this.lease=setTimeout(renew,1200);
         } catch {failed();}
-        finally{this.renewing=false;}
+        finally{renewing=false;}
       };
       pc.ondatachannel=event=>{
         const dc=event.channel;
@@ -116,16 +128,22 @@ export class Sharing {
       if(!active())return;
       const sdp=pc.localDescription?.sdp;
       if(!sdp?.includes('a=candidate:'))throw Error('No available connection.');
-      await this.invoke('answer',{sdp});
+      const result=await this.invoke('answer',{sdp});
+      if(!active())return;
+      if(result.ended){this.clear();return;}
+      if(!result.accepted)throw Error('Sharing cancelled.');
+      if(Number.isInteger(result.count))this.update({count:result.count});
       answered=true;
       await renew();
       if(active())this.connectTimer=setTimeout(()=>{if(active() && pc.connectionState!=='connected')this.end();},30000);
     } catch(e) { if(this.request===request)this.disable(e.message); }
-    finally { this.approving=false; }
+    finally { if(this.approving===request)this.approving=null; }
   }
   clear() {
+    this.revision++;
+    if(this.request)this.ended=this.request.id;
     const pc=this.pc;
-    this.pc=this.request=null;
+    this.pc=this.request=this.approving=null;
     clearTimeout(this.frame);clearTimeout(this.lease);clearTimeout(this.connectTimer);
     this.stream?.getTracks().forEach(track=>track.stop());
     this.stream=null; pc?.close();
@@ -133,10 +151,15 @@ export class Sharing {
   }
   async end(revoke=false) {
     if(this.closed || (!revoke && !this.request))return;
+    this.ending=true;
+    clearTimeout(this.timer);
     const response=this.invoke(revoke?'revoke':'stop');
     this.clear();
+    const revision=this.revision;
     if(revoke)this.update({count:0});
-    try {await response;} catch(e){this.disable(e.message);}
+    try {await response;}
+    catch(e){if(this.revision===revision)this.disable(e.message);}
+    finally {if(this.revision===revision){this.ending=false;this.schedule();}}
   }
   disable(error='',notify=true) {
     if(this.closed)return;
