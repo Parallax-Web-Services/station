@@ -7,7 +7,7 @@ namespace Parallax.Station;
 public partial class App : Application
 {
     private readonly CancellationTokenSource activation = new();
-    protected override void OnExit(ExitEventArgs e) { activation.Cancel(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e) { AgentMonitor.Stop(); activation.Cancel(); base.OnExit(e); }
     private async void OnStartup(object sender, StartupEventArgs e)
     {
         // Resolve this mode before creating any Station runtime or handling links.

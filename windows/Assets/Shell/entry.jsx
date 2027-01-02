@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
-import { CameraIcon, ChatBubbleOvalLeftEllipsisIcon, ChevronRightIcon, FolderIcon, BuildingOffice2Icon, Squares2X2Icon, PuzzlePieceIcon, CommandLineIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, Cog6ToothIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon, ArrowPathIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon, CheckIcon, PlayIcon, MapPinIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/20/solid';
+import { CpuChipIcon, CameraIcon, ChatBubbleOvalLeftEllipsisIcon, ChevronRightIcon, FolderIcon, BuildingOffice2Icon, Squares2X2Icon, PuzzlePieceIcon, CommandLineIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, Cog6ToothIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon, ArrowPathIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpRightIcon, CheckIcon, PlayIcon, MapPinIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/20/solid';
 import { AppShell } from '@parallax/helm/AppShell';
 import { WorkspaceLauncher } from '@parallax/core/react';
 import '@parallax/core/styles.css';
@@ -11,6 +11,7 @@ import { resolveProduct } from './app-identity.mjs';
 import RemoteDesktop, { RemoteDesktopIcon } from './RemoteDesktop';
 import LocalSessions from './LocalSessions';
 import ForwardTerminal from './ForwardTerminal';
+import Agents from './Agents';
 import Shuttles from './Shuttles';
 import BrowserControls from './BrowserControls';
 import NebulaMembership from './NebulaMembership';
@@ -53,7 +54,7 @@ function StationHomeIcon(props) {
 }
 function AppIdentity({ tab }) {
   const product = tabProduct(tab);
-  const local = { home: ['STATION', StationHomeIcon], integrations: ['Integrations', PuzzlePieceIcon], terminal: ['Terminal', CommandLineIcon], remote: ['Remote desktop', RemoteDesktopIcon], shuttles: ['Shuttles', DevicePhoneMobileIcon], machine: ['Infrastructure', ComputerDesktopIcon], settings: ['Settings', Cog6ToothIcon] };
+  const local = { home: ['STATION', StationHomeIcon], integrations: ['Integrations', PuzzlePieceIcon], terminal: ['Terminal', CommandLineIcon], remote: ['Remote desktop', RemoteDesktopIcon], agents: ['Agents', CpuChipIcon], shuttles: ['Shuttles', DevicePhoneMobileIcon], machine: ['Infrastructure', ComputerDesktopIcon], settings: ['Settings', Cog6ToothIcon] };
   const [name, Component] = local[tab.type] || ['Browser', ArrowTopRightOnSquareIcon];
   return <span className="active-app-identity" aria-label="Active application">{product ? <img src={product.icon} alt="" /> : <Component aria-hidden="true" />}<strong>{product?.name || name}</strong></span>;
 }
@@ -63,7 +64,7 @@ function TabIcon({tab}) {
   const favicon=tab.type==='browser'&&typeof tab.favicon==='string'&&tab.favicon.startsWith('data:image/png;base64,')?tab.favicon:null;
   const image=[favicon,product?.icon].find(source=>source&&!unavailable.has(source));
   if(image)return <img className="tab-favicon" src={image} alt="" onError={()=>setUnavailable(previous=>new Set([...previous,image]))} />;
-  const Icon={home:StationHomeIcon,terminal:CommandLineIcon,integrations:PuzzlePieceIcon,remote:RemoteDesktopIcon,shuttles:DevicePhoneMobileIcon,machine:ComputerDesktopIcon,settings:Cog6ToothIcon,browser:ArrowTopRightOnSquareIcon}[tab.type]||FolderIcon;
+  const Icon={home:StationHomeIcon,terminal:CommandLineIcon,integrations:PuzzlePieceIcon,remote:RemoteDesktopIcon,agents:CpuChipIcon,shuttles:DevicePhoneMobileIcon,machine:ComputerDesktopIcon,settings:Cog6ToothIcon,browser:ArrowTopRightOnSquareIcon}[tab.type]||FolderIcon;
   return <Icon aria-hidden="true" />;
 }
 const noop = () => {};
@@ -431,6 +432,7 @@ function App() {
     <nav className="primary-nav" aria-label="Station">
       <button className={selected.type === 'home' ? 'current' : ''} onClick={() => selectTab('home')}><StationHomeIcon />Home<span className="shortcut">Ctrl K</span></button>
       <button className={!selected.webLink && isAskAddress(selected.url) ? 'current' : ''} aria-current={!selected.webLink && isAskAddress(selected.url) ? 'page' : undefined} disabled={openingAsk} aria-busy={openingAsk} onClick={openAsk}><ChatBubbleOvalLeftEllipsisIcon />{openingAsk ? 'Opening Ask Parallax…' : ask.name}<span className="shortcut">Ctrl J</span></button>
+      <button className={selected.type === 'agents' ? 'current' : ''} aria-current={selected.type === 'agents' ? 'page' : undefined} onClick={() => openPage('agents','Agents')}><CpuChipIcon />Agents</button>
       <button className={selected.type === 'integrations' ? 'current' : ''} aria-current={selected.type === 'integrations' ? 'page' : undefined} onClick={() => openPage('integrations', 'Integrations')}><PuzzlePieceIcon />Integrations</button>
     </nav>
     <div className="sidebar-section"><span>PROJECTS</span><button aria-label="Refresh projects" onClick={() => run(() => Promise.all(auth.organizations.map(loadProjects)))}><ArrowPathIcon /></button></div>
@@ -454,7 +456,7 @@ function App() {
     <div role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={220} aria-valuemax={Math.min(560,window.innerWidth-480)} aria-valuenow={sidebarWidth} tabIndex={0} className="sidebar-resize-handle" onDoubleClick={() => setSidebarWidth(272)} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setSidebarWidth(width => Math.max(220,Math.min(560,window.innerWidth-480,width+(event.key === 'ArrowRight' ? 16 : -16)))); } }} onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); event.currentTarget.dataset.dragging='true'; }} onPointerMove={event => { if(event.currentTarget.dataset.dragging==='true') setSidebarWidth(Math.max(220,Math.min(560,window.innerWidth-480,event.clientX))); }} onPointerUp={event => { delete event.currentTarget.dataset.dragging; event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={event => { delete event.currentTarget.dataset.dragging; }} />
     <div className="sidebar-account"><span className="account-avatar">{auth.user?.initials || 'P'}</span><span><strong>{auth.user?.name || 'Your workspace'}</strong><small>{auth.connectionIssue ? 'Offline · saved connection' : auth.connected ? workspace?.name || 'Choose an organization' : 'Connect to get started'}</small></span><i className={auth.connected ? 'online' : ''} /></div>
   </div>;
-  const navigateCommand = event => { if (event.key !== 'Enter' || event.nativeEvent.isComposing) return; event.preventDefault(); const input = query.trim(); if (input.startsWith('https://')) { openBrowser(input,'Browser',{forceInside:true}); } else if (input === '/ask') openAsk(); else if (input === '/terminal') openTerminal(); else if (input === '/integrations') openPage('integrations', 'Integrations'); else if (input === '/remote') openPage('remote', 'Remote desktop'); else if (input === '/shuttles') openShuttles(); else if ((input === '/machine' || input === '/infrastructure')) openPage('machine', 'Infrastructure'); else if (input === '/connect') openPage('connect', 'Connect SLIPSTREAM'); else if (input.startsWith('/workstream ') && /^\d+$/.test(input.slice(12))) openWorkstream(Number(input.slice(12))); else if (input && !input.startsWith('/')) composeAsk(input); };
+  const navigateCommand = event => { if (event.key !== 'Enter' || event.nativeEvent.isComposing) return; event.preventDefault(); const input = query.trim(); if (input.startsWith('https://')) { openBrowser(input,'Browser',{forceInside:true}); } else if (input === '/ask') openAsk(); else if (input === '/terminal') openTerminal(); else if (input === '/integrations') openPage('integrations', 'Integrations'); else if (input === '/remote') openPage('remote', 'Remote desktop'); else if (input === '/agents') openPage('agents','Agents'); else if (input === '/shuttles') openShuttles(); else if ((input === '/machine' || input === '/infrastructure')) openPage('machine', 'Infrastructure'); else if (input === '/connect') openPage('connect', 'Connect SLIPSTREAM'); else if (input.startsWith('/workstream ') && /^\d+$/.test(input.slice(12))) openWorkstream(Number(input.slice(12))); else if (input && !input.startsWith('/')) composeAsk(input); };
   const home = <div className={`station-page home-page${auth.connected ? ' returning-home' : ''}`}><div className="home-intro"><img className="home-orbital" src="/assets/parallax-mark.svg" alt="" /><span className="eyebrow">{workspace?.name || 'PARALLAX STATION'}</span><h1>What needs to move forward?</h1><p>One workspace for your people, projects, and continuous work.</p></div><div className="command-input"><MagnifyingGlassIcon /><input ref={searchRef} maxLength={6000} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={navigateCommand} placeholder="Ask Parallax, paste a screenshot, or find work…" aria-label="Workspace search and commands" /><kbd>↵</kbd></div><div className="command-hints"><button className="home-ask-button" disabled={openingAsk} aria-busy={openingAsk} onClick={() => composeAsk(query.trim())}><img src={ask.icon} alt="" />{openingAsk ? 'Opening Ask Parallax…' : ask.name}</button><button onClick={openTerminal}><CommandLineIcon />Open terminal</button><button onClick={() => openBrowser('https://continuum.ceo/parallax-meetings/', 'Parallax meetings', { forceInside: true })}>Open meetings</button></div>
     <section className="home-apps" aria-label="Applications">
       <div className="section-heading"><h2>Apps</h2>
@@ -490,6 +492,8 @@ function App() {
       {tab.type === 'workstream' && <Workstream id={tab.resourceId} active={tab.id === active && tab.workspace === context} workspace={workspace} run={run} onVisits={setVisits} openBrowser={openBrowser} openTerminal={openTerminal} onDecision={setDecision} />}
       {tab.type === 'terminal' && <Terminals active={tab.id === active && tab.workspace === context} tab={tab} run={run} />}
       {tab.type === 'remote' && tab.workspace === context && <RemoteDesktop openShuttles={openShuttles} visible={tab.id === active} workspace={context} viewComputers={() => openBrowser('https://slipstream.codes/station/computers','Your computers',{forceInside:true})} />}
+      {tab.type === 'agents' && tab.workspace === context && tab.id === active &&
+        <Agents key={auth.user?.id || 'local'} userId={auth.connected ? auth.user?.id : null} terminal={openTerminal} connect={()=>openPage('connect','Connect SLIPSTREAM')} />}
       {tab.type === 'shuttles' && tab.workspace === context && tab.id === active &&
         <Shuttles key={auth.user?.id || 'local'} workspace={context} connected={auth.connected} onConnect={() => openPage('connect','Connect SLIPSTREAM')} />}
       {tab.type === 'integrations' && <div className="station-page integrations-page">

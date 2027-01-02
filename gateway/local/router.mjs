@@ -10,7 +10,7 @@ export function target(provider, id) {
 
 export function argumentsFor(argv) {
   const [action, provider, id, mode] = argv;
-  if (argv.length === 1 && ['list','help'].includes(action)) return { action };
+  if (argv.length === 1 && ['list','presence','sync-history','help'].includes(action)) return { action };
   if (argv.length < 3 || argv.length > 4 || !['console','status','mcp','attach'].includes(action) ||
       (action === 'attach' && provider !== 'claude') ||
       (mode !== undefined && !(mode === '--allow-send' && provider === 'codex' && ['console','mcp'].includes(action))))

@@ -1,0 +1,39 @@
+.agents-page { color: #f7f5fa; font-size: 13px; }
+.agents-page > * { max-width: 1024px; }
+.agents-page h1 { margin: 0; font-size: 28px; font-weight: 700; }
+.agents-page h2 { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.agents-page svg { width: 16px; height: 16px; flex: none; }
+.agents-page button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 2px; color: #ff921f; font-weight: 600; }
+.agents-page button:hover { color: white; }
+.agents-page p { color: #afacb7; line-height: 1.65; margin: 12px 0; }
+.agents-page [role=alert] { color: #ff985f; }
+.agents-heading, .agent-pc header, .agent-setting { display: flex; align-items: center; gap: 12px; }
+.agents-heading, .agent-setting { justify-content: space-between; }
+.agents-page nav { display: flex; gap: 24px; margin: 12px 0 24px; border-bottom: 1px solid #ffffff20; }
+.agents-page nav button { border-bottom: 2px solid transparent; padding: 12px 0; color: #aaa8b0; }
+.agents-page nav [aria-pressed=true] { color: white; border-color: #ff7800; }
+.agent-pc { border: 1px solid #ffffff1c; background: #131319; padding: 20px; border-radius: 12px; margin-bottom: 16px; }
+.agent-pc header { margin-bottom: 18px; }
+.agent-pc header svg { color: #ff8316; width: 20px; height: 20px; }
+.agents-page small { color: #aeabb7; font-size: 12px; margin-left: auto; white-space: nowrap; }
+.agent-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,215px),1fr)); gap: 8px; }
+.agent-grid > div { display: flex; align-items: center; gap: 10px; background: #1d1d25; padding: 13px; border-radius: 8px; }
+.agent-grid i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #707076; }
+.agent-grid .running i { background: #17f691; box-shadow: 0 0 8px #14eb8566; }
+.agent-grid span { margin-left: auto; color: #aaaab2; font-size: 12px; }
+.agent-grid .running span { color: #2aef97; }
+.agent-pc ul { margin: 16px 0 0; padding: 0; }
+.agent-pc li, .agent-library > button { display: flex; gap: 15px; padding: 13px 0; border-top: 1px solid #ffffff18; }
+.agent-pc li span, .agent-library button span { flex: 0 0 76px; color: #ff8a15; font-weight: 600; }
+.agent-pc bdi, .agent-library bdi { overflow-wrap: anywhere; }
+.agent-setting { padding: 18px 0; border-top: 1px solid #ffffff18; gap: 24px; }
+.agent-setting p { margin: 6px 0 0; }
+.agent-setting button { min-width: 56px; border-radius: 16px; background: #34343c; justify-content: center; color: white; }
+.agent-setting button[aria-checked=true] { color: #061910; background: #23eb8b; }
+.agent-library input { background: #16151d; border: 1px solid #ffffff2b; color: white; width: 100%; border-radius: 8px; margin-bottom: 18px; padding: 12px; }
+.agent-library > button { width: 100%; text-align: left; color: #dfdfe4; }
+.agent-library > button:hover { background: #ffffff08; }
+.agent-transcript h2 { margin: 16px 0; }
+.agent-transcript article { border-top: 1px solid #ffffff1e; padding: 16px 0; }
+.agent-transcript article p { white-space: pre-wrap; color: #dfdfe5; overflow-wrap: anywhere; font-size: 14px; }
+.agent-transcript .agent-export { float: right; }

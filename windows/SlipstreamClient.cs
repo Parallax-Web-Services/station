@@ -38,7 +38,9 @@ public sealed class SlipstreamClient : IDisposable
     public Task<JsonElement> SignOutAsync() => RequestAsync("auth/logout", null, new { });
     public Task<JsonElement> ReadAsync(string path, WorkspaceIdentity? workspace = null) => RequestAsync(path, workspace, null);
     public Task<JsonElement> WriteAsync(string path, WorkspaceIdentity workspace, object body) => RequestAsync(path, workspace, body);
-    private async Task<JsonElement> RequestAsync(string path, WorkspaceIdentity? workspace, object? body, bool authenticated = true)
+    internal Task<JsonElement> AccountPost(string path, object body, CancellationToken stop)
+        => RequestAsync(path, null, body, true, stop);
+    private async Task<JsonElement> RequestAsync(string path, WorkspaceIdentity? workspace, object? body, bool authenticated = true, CancellationToken stop = default)
     {
         if (path.Contains(':') || path.StartsWith('/') || path.Contains("..")) throw new ArgumentException("Invalid service resource.");
         if (workspace is not null && workspace.Origin != Origin.GetLeftPart(UriPartial.Authority)) throw new InvalidOperationException("Workspace belongs to another service.");
@@ -48,14 +50,14 @@ public sealed class SlipstreamClient : IDisposable
         if (workspace is not null) request.Headers.Add("X-Slipstream-Team", workspace.TeamId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (body is not null) request.Content = JsonContent.Create(body);
         HttpResponseMessage received;
-        try { received = await http.SendAsync(request); }
+        try { received = await http.SendAsync(request,stop); }
         catch(HttpRequestException error) { throw new ServiceNetworkException(Origin.Host,error); }
         catch(TaskCanceledException error) when(error.InnerException is TimeoutException)
         { throw new ServiceNetworkException(Origin.Host,new HttpRequestException(HttpRequestError.ConnectionError,"The connection timed out.",error)); }
         using var response = received;
         if ((int)response.StatusCode is 401 or 403) throw new ServiceAccessException((int)response.StatusCode == 401 ? "Your SLIPSTREAM session has expired. Reconnect in your default browser." : "You do not have access to this SLIPSTREAM resource. Your connection is still available.", (int)response.StatusCode);
         if (!response.IsSuccessStatusCode) throw new ServiceRequestException((int)response.StatusCode,$"Slipstream returned {(int)response.StatusCode}. Refresh before retrying. Writes are never retried automatically.");
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(stop));
         return document.RootElement.Clone();
     }
     public void Dispose() => http.Dispose();

@@ -2,6 +2,12 @@
 
 Station is a native Windows host with a **locally rendered React interface**. Helm supplies the application frame and design tokens; Core supplies the persistent app grid, catalog and product artwork. The visible navigation tree, tabs, Home, forms, project/task details, workstream conversation, approvals, machine view and terminal chrome are web-rendered. WPF supplies the window and WebView2 hosting, with the existing native backend underneath. No Electron runtime or external browser is needed for the shell.
 
+## Agents
+
+Open **Agents → Live** to see running apps and reachable sessions. **Agents → Sync** provides separate opt-ins for activity and private conversation history. See [local sessions and Parachute exports](../docs/LOCAL-SESSIONS.md) for supported sources, privacy and setup.
+
+The Windows build also needs Go 1.23 or newer on PATH to cross-compile the pinned Nucleus client for Linux amd64 and arm64. CI uses Go 1.25.
+
 ## Open and connect
 
 Open `artifacts\app\Parallax.Station.exe`. Use **Connect** and **Open sign-in in browser** to complete the existing Nexus-backed Slipstream device flow in an external browser. Paste the 60-second one-use code into Station. Native code exchanges it and stores the device token in Windows Credential Manager. Tokens and browser cookies are never exposed to the React application or remote product pages.

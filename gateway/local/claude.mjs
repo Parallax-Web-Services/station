@@ -46,10 +46,12 @@ function plain(text) {
 
 // Only the local CLI should invoke this picker. No previews, paths, PID or
 // interactive sessions leave this function.
-export async function listClaude({ run = execute } = {}) {
+export async function listClaude({ run = execute, includeConversationId = false } = {}) {
   const rows = await jobs(run);
   return rows.filter(row => live(row) && selected(rows, row.id)).map(row => ({
     id: row.id,
+    ...(includeConversationId && typeof row.sessionId === 'string' && /^[a-f0-9-]{36}$/i.test(row.sessionId)
+      ? { conversationId:row.sessionId.toLowerCase() } : {}),
     title: typeof row.name === 'string' ? plain(row.name).replace(/\s+/g, ' ').trim().slice(0, 120).toWellFormed() || 'Claude Code' : 'Claude Code',
   }));
 }

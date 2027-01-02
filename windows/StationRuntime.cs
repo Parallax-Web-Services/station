@@ -59,6 +59,66 @@ public sealed class StationRuntime : IDisposable
         return Api.WriteAsync("station/computers" + path, Workspace, body);
     }
 
+    private AgentMonitor AgentAccount(JsonElement p)
+    {
+        if (isolated || disposed || accountUserId is null || p.GetProperty("userId").GetInt64() != accountUserId ||
+            Api.Origin.AbsoluteUri != "https://slipstream.codes/" || Api.UsesTestHandler)
+            throw new InvalidOperationException("Connect your Parallax account to open Agents.");
+        return AgentMonitor.Require(AccountKey);
+    }
+
+    internal object ConfigureAgents(System.Windows.Window owner, JsonElement p)
+        => AgentAccount(p).Configure(owner,accountUserId!.Value,p);
+
+    internal async Task<object> ExportAgents(System.Windows.Window owner,JsonElement p)
+    {
+        var monitor=AgentAccount(p);
+        if (!Guid.TryParseExact(Text(p,"id"),"D",out var id)) throw new ArgumentException("Choose a conversation.");
+        var picker=new Microsoft.Win32.SaveFileDialog {
+            FileName=$"Parachute-{id:D}.zip", Filter="Parachute context kits (*.zip)|*.zip",
+            Title="Export private conversation as Parachute kits", OverwritePrompt=true
+        };
+        if (picker.ShowDialog(owner) != true) return new { canceled=true };
+        string temporary=picker.FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            using (var file=new System.IO.FileStream(temporary,System.IO.FileMode.CreateNew,System.IO.FileAccess.Write,System.IO.FileShare.None))
+                await AgentMonitor.WriteKits(file,async offset=>{
+                    if (monitor!=AgentAccount(p)) throw new InvalidOperationException("Your account changed.");
+                    var result=await Api.ReadAsync($"station/agents/history/{id:D}?offset={offset}&format=parachute");
+                    if (monitor!=AgentAccount(p)) throw new InvalidOperationException("Your account changed.");
+                    return result;
+                });
+            System.IO.File.Move(temporary,picker.FileName,true);
+            return new { canceled=false };
+        }
+        finally { System.IO.File.Delete(temporary); }
+    }
+
+    private async Task<object> ReadAgents(string method, JsonElement p)
+    {
+        if (method == "activity.overview" && accountUserId is null && !isolated)
+            return new { local=await AgentMonitor.LocalSnapshot(), presence=false, history=false };
+        var monitor=AgentAccount(p);
+        if (method=="activity.overview") return await monitor.Overview();
+        string path="station/agents";
+        if (method=="activity.library")
+        {
+            if (!p.GetProperty("offset").TryGetInt32(out var start) || start<0) throw new ArgumentException("Invalid page.");
+            path+=$"/history?offset={start}";
+        }
+        if (method=="activity.read")
+        {
+            if (!Guid.TryParseExact(Text(p,"id"),"D",out var id) ||
+                !p.GetProperty("offset").TryGetInt32(out var offset) || offset<0)
+                throw new ArgumentException("Choose an available conversation.");
+            path+=$"/history/{id:D}?offset={offset}";
+        }
+        var result=await Api.ReadAsync(path);
+        if (monitor != AgentAccount(p)) throw new InvalidOperationException("Your account changed.");
+        return result;
+    }
+
     internal async Task<object> ShuttleSessions()
     {
         var session = Api;
@@ -146,6 +206,7 @@ public sealed class StationRuntime : IDisposable
         if(!ReferenceEquals(client,session))throw new OperationCanceledException("The Station connection changed during discovery.");
         SharedSignInAvailable = AdvertisesSharedSignIn(me);
         long userId = me.GetProperty("user").GetProperty("id").GetInt64(); accountUserId = userId;
+        if (!isolated) AgentMonitor.Connect(AccountKey,session,Store);
         memberships.Clear();
         foreach (var team in me.GetProperty("teams").EnumerateArray())
         {
@@ -162,6 +223,8 @@ public sealed class StationRuntime : IDisposable
         switch (method)
         {
             case "bootstrap": return await Bootstrap();
+            case "activity.overview" or "activity.stations" or "activity.library" or "activity.read":
+                return await ReadAgents(method,p);
             case "nebula.inventory" when isolated:
                 return new {
                     identity = new { node_id = "default-fixture" },
@@ -188,12 +251,15 @@ public sealed class StationRuntime : IDisposable
                     string credential = await candidate.ExchangeAsync(Text(p,"code"));
                     await candidate.ReadAsync("me");
                     if (!isolated) DeviceCredential.Save(candidate.Origin.GetLeftPart(UriPartial.Authority),credential);
+                    if (!isolated) AgentMonitor.Stop();
+                    accountUserId = null;
                     client?.Dispose(); client = candidate; Store.State.Origin = candidate.Origin.GetLeftPart(UriPartial.Authority); Store.Save();
                     return await Discover();
                 }
                 catch { if (!ReferenceEquals(client,candidate)) candidate.Dispose(); throw; }
             }
             case "auth.logout":
+                if (!isolated) AgentMonitor.Stop();
                 await Api.SignOutAsync(); if (!isolated) DeviceCredential.Delete(Store.State.Origin);
                 client?.Dispose(); client = null; SharedSignInAvailable = false; accountUserId = null; Workspace = null; memberships.Clear(); approvals.Clear(); return await Bootstrap();
             case "navigation.get": return GetNavigation();

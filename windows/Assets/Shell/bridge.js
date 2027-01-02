@@ -5,7 +5,7 @@ export function call(method, params = {}) {
   return new Promise((resolve, reject) => {
     const id = String(++sequence);
     // Native prompts and file dialogs can stay open while the user retrieves credentials or documents.
-    const interactive = ['agents.manage','nebula.request','nebula.accept','desktop.host.enable','desktop.host.approve','provider.manage','kontakt.update','kontakt.locate','kontakt.stop','kontakt.restart'].includes(method);
+    const interactive = ['activity.export','activity.configure','agents.manage','nebula.request','nebula.accept','desktop.host.enable','desktop.host.approve','provider.manage','kontakt.update','kontakt.locate','kontakt.stop','kontakt.restart'].includes(method);
     const timeout = interactive ? null : setTimeout(() => { pending.delete(id); reject(new Error('Station did not respond. Refresh before retrying a write.')); }, method === 'provider.send' ? 120000 : 60000);
     pending.set(id, { resolve, reject, timeout });
     window.chrome.webview.postMessage({ id, method, params });

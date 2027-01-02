@@ -136,6 +136,8 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 object? result;
                 if (method.StartsWith("kontakt.", StringComparison.Ordinal)) result = await KontaktAction(method, p);
                 else if (method == "window.detach") result = await Detach(p);
+                else if (method == "activity.export") result = await Runtime.ExportAgents(Window.GetWindow(this)!,p);
+                else if (method == "activity.configure") result = Runtime.ConfigureAgents(Window.GetWindow(this)!,p);
                 else if (method == "agents.manage") {
                     if (isolated) throw new InvalidOperationException("Agent credentials are unavailable in isolated windows.");
                     var workspace = await Runtime.AgentWorkspace(p);
@@ -222,7 +224,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
         if (detaching) throw new InvalidOperationException("Wait for the current tab to finish moving.");
         var tab = p.GetProperty("tab");
         string type = tab.GetProperty("type").GetString()!;
-        if (type == "home" || !new[] { "integrations","connect","project","workstream","terminal","remote","shuttles","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
+        if (type == "home" || !new[] { "integrations","connect","project","workstream","terminal","remote","agents","shuttles","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
         string workspace = tab.GetProperty("workspace").GetString()!;
         string tabId = tab.GetProperty("id").GetString()!;
         if (workspace != Runtime.ContextKey) throw new InvalidOperationException("Select the tab's organization before moving it.");

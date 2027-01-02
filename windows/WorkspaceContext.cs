@@ -37,11 +37,13 @@ public sealed class NavigationPreferences
     public List<CompanyGroup> CompanyGroups { get; set; } = [];
     public List<string> HiddenTeams { get; set; } = [];
 }
+public sealed record AgentPreferences(bool Presence=false, bool History=false);
 public sealed class WorkspaceJournal
 {
     public string BrowserLinkMode { get; set; } = "station";
     public string Origin { get; set; } = "https://slipstream.codes";
     public string? SelectedWorkspace { get; set; }
+    public Dictionary<string,AgentPreferences> AgentSync { get; set; } = new();
     public Dictionary<string,NavigationPreferences> Navigation { get; set; } = new();
     public Dictionary<string, List<WorkstreamVisit>> Visits { get; set; } = new();
 }

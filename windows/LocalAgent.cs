@@ -11,8 +11,8 @@ namespace Parallax.Station;
 internal sealed record LocalAgent(string Provider, string Id, string Mode)
 {
     private static string DirectoryPath => Path.Combine(AppContext.BaseDirectory, "LocalAgent");
-    private static string Wsl => Path.Combine(Environment.SystemDirectory, "wsl.exe");
-    private static string Arguments
+    internal static string Wsl => Path.Combine(Environment.SystemDirectory, "wsl.exe");
+    internal static string Arguments
     {
         get
         {

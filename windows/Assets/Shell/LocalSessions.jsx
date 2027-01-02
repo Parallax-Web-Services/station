@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowsRightLeftIcon, XMarkIcon } from '@heroicons/react/20/solid';
 import { call } from './bridge';
 import './local-sessions.css';
@@ -7,24 +7,62 @@ const name = provider => provider === 'codex' ? 'Codex' : 'Claude Code';
 
 export default function LocalSessions({ active, workspace, open }) {
   const dialog = useRef(null), revision = useRef(0);
+  const selection = useRef(null), refresh = useRef(null), request = useRef(null);
   const [list, setList] = useState(null), [error, setError] = useState('');
   const [chosen, setChosen] = useState(null), [write, setWrite] = useState(false);
   const [notice, setNotice] = useState('');
-  function clear() {
-    setNotice('');
+  function choose(item) {
     revision.current++;
-    setList(null);
-    setError('');
-    setChosen(null);
+    selection.current = item;
+    setChosen(item);
+    setNotice('');
     setWrite(false);
   }
+  function clear() {
+    clearTimeout(refresh.current);
+    request.current = null;
+    setList(null);
+    setError('');
+    choose(null);
+  }
+  useEffect(() => {
+    const current = dialog.current;
+    return () => {
+      clearTimeout(refresh.current);
+      request.current = null;
+      revision.current++;
+      if (current?.open) current.close();
+    };
+  }, [active, workspace]);
   async function load() {
-    clear();
-    const generation = revision.current;
+    if (!active || !dialog.current?.open || request.current) return;
+    clearTimeout(refresh.current);
+    const pending = request.current = call('local.sessions', {workspace});
     try {
-      const result = await call('local.sessions', {workspace});
-      if (generation === revision.current) setList(result);
-    } catch (e) { if (generation === revision.current) setError(e.message); }
+      const result = await pending;
+      if (pending !== request.current || !dialog.current?.open) return;
+      const prior = selection.current;
+      if (prior) {
+        const matches = result.sessions.filter(row => row.provider === prior.provider && row.id === prior.id);
+        if (matches.length !== 1) choose(null);
+        else {
+          selection.current = matches[0];
+          setChosen(matches[0]);
+        }
+      }
+      setList(result);
+      setError('');
+    } catch (e) {
+      if (pending !== request.current || !dialog.current?.open) return;
+      choose(null);
+      setList(null);
+      setError(e.message);
+    } finally {
+      if (pending === request.current) {
+        request.current = null;
+        if (dialog.current?.open) refresh.current = setTimeout(load, 10000);
+      }
+    }
   }
   async function copySetup() {
     const generation = revision.current;
@@ -45,17 +83,18 @@ export default function LocalSessions({ active, workspace, open }) {
   }
   return <>
     <button type="button" className="pick-session" disabled={!active} onClick={() => {
+      clear();
       dialog.current.showModal();
       load();
     }}><ArrowsRightLeftIcon aria-hidden="true" />Agent sessions</button>
     <dialog className="local-sessions" ref={dialog} aria-label="Local agent sessions" onClose={clear}>
       <header><h2>Agent sessions</h2><button type="button" aria-label="Close agent sessions"
         onClick={() => dialog.current.close()}><XMarkIcon aria-hidden="true" /></button></header>
-      <p>Choose a running session in WSL. Opening it here keeps it on this PC.</p>
+      <p>Running WSL sessions refresh automatically. Opening one here keeps it on this PC.</p>
       {error ? <p role="alert">{error}</p> : !list ? <p role="status">Checking Codex and Claude Code…</p> : <>
         {!!list.sessions.length && <div className="agent-choices" role="group" aria-label="Running sessions">
           {list.sessions.map(item => <button type="button" key={item.provider + item.id}
-            aria-pressed={item === chosen} onClick={() => { revision.current++; setNotice(''); setChosen(item); setWrite(false); }}>
+            aria-pressed={item === chosen} onClick={() => choose(item)}>
             <strong><bdi>{item.title || name(item.provider)}</bdi></strong>
             <span>{name(item.provider)} · {item.id.slice(0,8)}</span>
           </button>)}
