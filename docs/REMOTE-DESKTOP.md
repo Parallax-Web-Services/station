@@ -1,5 +1,17 @@
 # Remote desktop
 
+## Forward a terminal to Shuttle
+
+1. Sign in to Station and Shuttle with the same Parallax account. Stop desktop sharing on this PC if it is active.
+2. Open **Terminal** in Station. Select the terminal running Codex or another CLI and choose **Forward to Shuttle**. Check the shell and process ID in Windows before confirming. Keep the terminal open and Windows unlocked.
+3. In Shuttle, tap **Stations → Connect → Open terminal** for the PC. In the Terminal tab on the PC, choose **Allow once** or **Trust until forwarding stops**. Confirm the request in Windows. Only approve a request you initiated.
+4. Use **Send** to submit one line, or tap a key to send it immediately. **Grid** preserves the original terminal layout. **Wrap** fits the text to your phone.
+5. Tap **+** in Shuttle to open another Station. Switch tabs without reconnecting. Output continues on inactive tabs and only the selected tab accepts input. **Disconnect** ends just that connection and leaves the shell running on the PC.
+
+An approved phone can see the terminal and run commands with the shell user's permissions, even after a CLI exits. Do not enter secrets in a forwarded terminal. **Revoke trust** disconnects the viewer and clears trusted devices. **Stop forwarding**, locking Windows, changing workspaces, restarting the shell or closing it ends forwarding. Backgrounding Shuttle disconnects the phone. Signaling sessions expire after one hour.
+
+Each Station forwards one selected terminal at a time. Selecting a different local tab leaves the original terminal bound. Forwarding uses a data-only WebRTC connection with independent approval. Slipstream exchanges temporary connection details. No monitor, microphone, desktop input or clipboard channel is requested. The initial snapshot excludes scrollback. This works with shells running in Station. It cannot attach to an unrelated Windows Terminal window or a Claude Desktop conversation.
+
 ## Share your Windows PC with Shuttle or Station
 
 1. Sign in to the same Parallax account on both devices. Older connections may need to reconnect once to enable shared sign-in.

@@ -16,6 +16,7 @@ public sealed class PtySession : IDisposable
     private int disposed;
     public int ProcessId { get; }
     public string DisplayName { get; }
+    internal bool Running => Volatile.Read(ref disposed) == 0 && !process.HasExited;
 
     public PtySession(string shell, bool isolatedTest, int columns, int rows, Action<string> received, Action<int>? exited = null)
     {
@@ -81,11 +82,17 @@ public sealed class PtySession : IDisposable
     public void Resize(int columns, int rows)
     { if (Volatile.Read(ref disposed) == 0) Marshal.ThrowExceptionForHR(ResizePseudoConsole(console, Size(columns, rows))); }
 
-    public async Task WriteAsync(string value)
+    public Task WriteAsync(string value) => WriteAsync(value, waitForInput:true);
+
+    // Remote input cannot wait behind local input or outlive a revoked grant.
+    internal Task WriteSharedAsync(string value) => WriteAsync(value, waitForInput:false);
+
+    private async Task WriteAsync(string value, bool waitForInput)
     {
         if (Volatile.Read(ref disposed) != 0) throw new ObjectDisposedException(nameof(PtySession));
         if (process.HasExited) throw new InvalidOperationException("The shell has exited. Use Restart shell to continue.");
-        await inputLock.WaitAsync();
+        if (waitForInput) await inputLock.WaitAsync();
+        else if (!inputLock.Wait(0)) throw new InvalidOperationException("This terminal is busy. Sharing stopped.");
         try
         {
             if (Volatile.Read(ref disposed) != 0) throw new ObjectDisposedException(nameof(PtySession));

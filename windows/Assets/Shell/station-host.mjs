@@ -1,3 +1,5 @@
+import { terminalPipe } from './terminal-forward.mjs';
+
 // The peer can only supply a single validated input event. All session references,
 // permissions and RPC names come from the local Station host and signaling service.
 export function readInput(text, last) {
@@ -13,7 +15,8 @@ export function readInput(text, last) {
 }
 
 export class Sharing {
-  constructor(rpc, update) {
+  constructor(rpc, update, source = null) {
+    this.source=source;
     this.rpc=rpc; this.update=update;
     this.page=crypto.randomUUID();
     this.revision=0;
@@ -22,7 +25,7 @@ export class Sharing {
     return this.rpc('desktop.host.'+method, {page:this.page,session:this.request?.id,...params});
   }
   async enable() {
-    const result = await this.invoke('enable');
+    const result = await this.invoke('enable', this.source ? {terminalId:this.source.id} : {});
     if(this.closed)return;
     if (!result.enabled) return this.disable('',false);
     this.page=result.page;
@@ -45,6 +48,8 @@ export class Sharing {
       if(Number.isInteger(count))this.update({count});
       if (this.request && this.request.id!==signal?.id) this.clear();
       if (signal && !this.request && !signal.accepted && signal.id!==this.ended) {
+        if (this.source ? signal.mode !== 'terminal' || !signal.canTrust : !['view','control'].includes(signal.mode))
+          throw Error('Unexpected access mode.');
         this.request=signal;
         this.update({request:signal,stage:'waiting'});
         // Approval, ICE gathering and setup can outlast a heartbeat interval.
@@ -73,56 +78,81 @@ export class Sharing {
         if(['disconnected','closed','failed'].includes(pc.connectionState)) this.end();
         else if(pc.connectionState==='connected') this.update({stage:'connected'});
       };
-      const video=document.createElement('canvas'), ctx=video.getContext('2d',{alpha:false});
-      const draw=async()=>{
-        if(!active())return;
-        const {jpeg,width,height}=await this.invoke('frame');
-        if(!active())return;
-        const image=new Image();
-        image.src='data:image/jpeg;base64,'+jpeg;
-        await image.decode();
-        if(!active())return;
-        if(video.width!==width || video.height!==height){video.width=width;video.height=height;}
-        ctx.drawImage(image,0,0);
-        this.frame=setTimeout(()=>draw().catch(failed),130);
-      };
-      let answered=false, channel=null, ready=false, renewing=false, sequence=0, inFlight=0;
-      const renew=async()=>{
-        if(!active() || !answered || channel?.readyState!=='open' || renewing) return;
-        renewing=true;
-        try {
-          await this.invoke('renew');
-          ready=active();
-          if(ready)this.lease=setTimeout(renew,1200);
-        } catch {failed();}
-        finally{renewing=false;}
-      };
-      pc.ondatachannel=event=>{
-        const dc=event.channel;
-        if(!active() || request.mode!=='control' || channel || dc.label!=='station-input-v1' || !dc.ordered) {
-          dc.close(); return;
-        }
-        channel=dc;
-        dc.onopen=renew;
-        dc.onclose=()=>{if(active())this.end();};
-        dc.onmessage=({data})=>{
-          if(!active() || !ready)return;
-          try {
-            if(inFlight>=16) throw Error();
-            const input=readInput(data,sequence);
-            sequence=input.sequence;
-            inFlight++;
-            this.invoke('input',{input}).catch(failed).finally(()=>inFlight--);
-          } catch {failed();}
+      let answered=false, channel=null, onReady, startVideo;
+      if (this.source) {
+        onReady=()=>{
+          if(!active() || !answered || this.stopPipe || channel?.readyState!=='open')return;
+          this.stopPipe=terminalPipe({source:this.source, channel, active, failed,
+            invoke:(method,params)=>this.invoke(method,params)});
         };
-        if(dc.readyState==='open')renew();
-      };
+        pc.ontrack=event=>{ event.track.stop(); failed(); };
+        pc.ondatachannel=({channel:dc})=>{
+          if(!active() || channel || dc.label!=='station-terminal-v1' || !dc.ordered ||
+              dc.maxRetransmits!=null || dc.maxPacketLifeTime!=null) {
+            dc.close(); failed(); return;
+          }
+          channel=dc;
+          dc.onopen=onReady;
+          dc.onclose=()=>{if(active())this.end();};
+          dc.onerror=failed;
+          onReady();
+        };
+      } else {
+        const video=document.createElement('canvas'), ctx=video.getContext('2d',{alpha:false});
+        const draw=async()=>{
+          if(!active())return;
+          const {jpeg,width,height}=await this.invoke('frame');
+          if(!active())return;
+          const image=new Image();
+          image.src='data:image/jpeg;base64,'+jpeg;
+          await image.decode();
+          if(!active())return;
+          if(video.width!==width || video.height!==height){video.width=width;video.height=height;}
+          ctx.drawImage(image,0,0);
+          this.frame=setTimeout(()=>draw().catch(failed),130);
+        };
+        let ready=false, renewing=false, sequence=0, inFlight=0;
+        onReady=async()=>{
+          if(!active() || !answered || channel?.readyState!=='open' || renewing) return;
+          renewing=true;
+          try {
+            await this.invoke('renew');
+            ready=active();
+            if(ready)this.lease=setTimeout(onReady,1200);
+          } catch {failed();}
+          finally{renewing=false;}
+        };
+        pc.ondatachannel=event=>{
+          const dc=event.channel;
+          if(!active() || request.mode!=='control' || channel || dc.label!=='station-input-v1' || !dc.ordered) {
+            dc.close(); return;
+          }
+          channel=dc;
+          dc.onopen=onReady;
+          dc.onclose=()=>{if(active())this.end();};
+          dc.onmessage=({data})=>{
+            if(!active() || !ready)return;
+            try {
+              if(inFlight>=16) throw Error();
+              const input=readInput(data,sequence);
+              sequence=input.sequence;
+              inFlight++;
+              this.invoke('input',{input}).catch(failed).finally(()=>inFlight--);
+            } catch {failed();}
+          };
+          if(dc.readyState==='open')onReady();
+        };
+        startVideo=async()=>{
+          await draw();
+          if(!active())return;
+          const stream=this.stream=video.captureStream(8);
+          pc.addTrack(stream.getVideoTracks()[0],stream);
+        };
+      }
       await pc.setRemoteDescription({type:'offer',sdp:request.sdp.trimEnd()+'\r\n'});
       if(!active())return;
-      await draw();
+      if(startVideo) await startVideo();
       if(!active())return;
-      const stream=this.stream=video.captureStream(8);
-      pc.addTrack(stream.getVideoTracks()[0],stream);
       await pc.setLocalDescription(await pc.createAnswer());
       for(let i=0;active() && i<70 && pc.iceGatheringState!=='complete';i++) await new Promise(r=>setTimeout(r,100));
       if(!active())return;
@@ -134,7 +164,7 @@ export class Sharing {
       if(!result.accepted)throw Error('Sharing cancelled.');
       if(Number.isInteger(result.count))this.update({count:result.count});
       answered=true;
-      await renew();
+      await onReady();
       if(active())this.connectTimer=setTimeout(()=>{if(active() && pc.connectionState!=='connected')this.end();},30000);
     } catch(e) { if(this.request===request)this.disable(e.message); }
     finally { if(this.approving===request)this.approving=null; }
@@ -145,6 +175,7 @@ export class Sharing {
     const pc=this.pc;
     this.pc=this.request=this.approving=null;
     clearTimeout(this.frame);clearTimeout(this.lease);clearTimeout(this.connectTimer);
+    this.stopPipe?.(); this.stopPipe=null;
     this.stream?.getTracks().forEach(track=>track.stop());
     this.stream=null; pc?.close();
     this.update({request:null,stage:''});

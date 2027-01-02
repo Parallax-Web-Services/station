@@ -9,6 +9,7 @@ import brands from '../Brands/catalog.json';
 import ecosystem from '@parallax/core/catalog';
 import { resolveProduct } from './app-identity.mjs';
 import RemoteDesktop, { RemoteDesktopIcon } from './RemoteDesktop';
+import ForwardTerminal from './ForwardTerminal';
 import Shuttles from './Shuttles';
 import BrowserControls from './BrowserControls';
 import ProviderChat, { ProviderKeys, cloudComposer, confirmLeaveChat } from './ProviderChat';
@@ -497,6 +498,7 @@ function Workstream({ id, active, workspace, run, onVisits, openBrowser, openTer
   </div>;
 }
 function Terminals({ active, context, run }) {
+  const banner = useRef(null);
   const restored = () => [...terminalRestores.values()].filter(session => session.workspace === context);
   const restoredSelection = () => restored().find(session => session.id === terminalSelections.get(context)) || restored()[0];
   const [sessions, setSessions] = useState(restored), [selected, setSelected] = useState(() => restoredSelection()?.id || null), [shell, setShell] = useState(() => restoredSelection()?.shell || 'wsl');
@@ -548,11 +550,13 @@ function Terminals({ active, context, run }) {
       </div>
     </div>
     <div className="terminal-commandbar"><div className="terminal-scope"><span className="local-badge">LOCAL</span><span>{sessions[0]?.machine || 'This device'}</span><span className="terminal-profile-caption">{shell === 'wsl' ? 'Ubuntu · WSL' : `Windows · ${terminalName(sessions.find(session => session.id === selected))}`}</span></div>{selected && <div className="terminal-actions">
-      <button onClick={() => terminalInstances.get(selected)?.terminal.clear()}>Clear</button>
+      <ForwardTerminal banner={banner} workspace={context} selected={selected} instances={terminalInstances} sessions={sessions} name={terminalName} />
+      <button onClick={() => { const source = terminalInstances.get(selected); source?.terminal.clear(); source?.listeners.forEach(fn => fn(null)); }}>Clear</button>
       <button onClick={() => run(() => call('clipboard.copy', { text: terminalInstances.get(selected)?.terminal.getSelection() || '' }))}>Copy</button>
       <button onClick={() => run(async () => { const result = await call('clipboard.paste'); terminalInstances.get(selected)?.terminal.paste(result.text); })}>Paste</button>
       <button onClick={() => run(async () => { await call('terminal.restart', { id: selected }); terminalInstances.get(selected)?.terminal.reset(); })}>Restart</button>
     </div>}</div>
+    <div className="terminal-forward" ref={banner} />
     <div className="terminal-sessions">{sessions.map(session => <TerminalView key={session.id} session={session} active={active && selected === session.id} />)}{!sessions.length && <Empty title="Open a local terminal" action={<Button icon={PlusIcon} onClick={() => add()}>New terminal</Button>}>WSL is the default execution target on this device.</Empty>}</div>
   </div>;
 }
@@ -564,10 +568,16 @@ function TerminalView({ session, active }) {
     const terminal = new window.Terminal({ fontFamily: 'Cascadia Mono, Consolas, monospace', fontSize: 14, lineHeight: 1.15, cursorBlink: true, scrollback: 5000, theme: session.shell === 'wsl' ? ubuntuTheme : windowsTheme });
     const fit = new window.FitAddon.FitAddon(); terminal.loadAddon(fit); terminal.open(host.current);
     const serializer = new window.SerializeAddon.SerializeAddon(); terminal.loadAddon(serializer);
-    const value = { ...session, terminal, fit, serializer, dispose: () => terminal.dispose() }; instance.current = value; terminalInstances.set(session.id, value);
-    const off = subscribe(event => { if (event.type !== 'terminal.output' || event.id !== session.id) return; terminal.write(event.data, () => call('terminal.ack', { id: session.id }).catch(noop)); });
+    const value = { ...session, terminal, fit, serializer, listeners: new Set(), current: () => terminalInstances.get(session.id) === value, dispose: () => terminal.dispose() }; instance.current = value; terminalInstances.set(session.id, value);
+    const off = subscribe(event => { if (event.type !== 'terminal.output' || event.id !== session.id) return; terminal.write(event.data, () => {
+      call('terminal.ack', { id: session.id }).catch(noop);
+      value.listeners.forEach(fn => fn(event.data));
+    }); });
     terminal.onData(data => call('terminal.input', { id: session.id, data }).catch(noop));
-    terminal.onResize(({ cols, rows }) => call('terminal.resize', { id: session.id, columns: cols, rows }).catch(noop));
+    terminal.onResize(({ cols, rows }) => {
+      call('terminal.resize', { id: session.id, columns: cols, rows }).catch(noop);
+      value.listeners.forEach(fn => fn(null));
+    });
     terminal.attachCustomKeyEventHandler(event => {
       if (event.ctrlKey && event.shiftKey && ['c', 'v', 't', 'w'].includes(event.key.toLowerCase())) {
         if (event.type === 'keydown' && event.key.toLowerCase() === 'c') call('clipboard.copy', { text: terminal.getSelection() }).catch(noop);

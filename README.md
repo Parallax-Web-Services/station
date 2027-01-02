@@ -92,6 +92,10 @@ Station-authored code is [MIT licensed](LICENSE). Included dependencies retain t
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). This is source availability for an actively developed client; no signed stable binary release is promised yet.
 
+## Terminal forwarding
+
+In **Terminal**, select the running WSL, PowerShell or Command Prompt session and choose **Forward to Shuttle**. Open it from **Stations** in Shuttle. Sign in on both devices and approve the correct device on the PC. The phone can run commands in the selected shell. See [terminal forwarding and switching Stations](docs/REMOTE-DESKTOP.md#forward-a-terminal-to-shuttle).
+
 ## Remote desktop
 
 Open **Remote desktop** to view a linked computer or enable primary screen sharing on Windows. Shuttle and the computers page can request viewing or control. Windows requires approval. You can grant a signed-in device permission to reconnect during the current sharing period. Google Remote Desktop and one-time support remain under **Other connections**. See [setup and disconnect instructions](docs/REMOTE-DESKTOP.md).

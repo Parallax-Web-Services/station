@@ -115,6 +115,9 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 id = message.GetProperty("id").GetString(); string method = message.GetProperty("method").GetString()!; var p = message.GetProperty("params").Clone();
                 if (method is "auth.logout" or "auth.exchange" or "workspace.select" or "window.detach")
                     StopSharing();
+                if (method is "terminal.restart" or "terminal.close" && sharing?.Terminal is { } terminal &&
+                    p.GetProperty("id").GetString()==terminal.Id)
+                    StopSharing("Terminal sharing ended because the selected shell closed or restarted.");
                 object? result;
                 if (method.StartsWith("kontakt.", StringComparison.Ordinal)) result = await KontaktAction(method, p);
                 else if (method == "window.detach") result = await Detach(p);

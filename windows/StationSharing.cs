@@ -10,29 +10,52 @@ namespace Parallax.Station;
 
 public sealed partial class StationWebHost
 {
-    private sealed class Share(string workspace, string computer, string page, string revision, DesktopMonitor monitor)
+    private sealed class Share
     {
-        internal readonly string Workspace = workspace, Computer = computer, Page = page, Revision = revision;
-        internal readonly DesktopMonitor Monitor = monitor;
+        internal readonly string Workspace, Computer, Page;
+        internal readonly string? Revision;
+        internal readonly DesktopMonitor? Monitor;
+        internal readonly DesktopControl? Input;
+        internal readonly StationRuntime.TerminalBinding? Terminal;
+
+        internal Share(string workspace, string computer, string page, StationRuntime.TerminalBinding? terminal)
+        {
+            Workspace = workspace;
+            Computer = computer;
+            Page = page;
+            Terminal = terminal;
+            if (terminal != null)
+            {
+                Stop.Content = $"{Label} available · Stop sharing";
+                Indicator.Title = "Station terminal sharing";
+                return;
+            }
+            var inventory = DesktopCapture.Inventory(computer);
+            Revision = inventory.Revision;
+            Monitor = inventory.Monitors.Single(m=>m.Primary);
+            Input = new DesktopControl(computer);
+        }
+
+        internal string Label => Terminal == null ? "Station" :
+            $"{Terminal.Session.DisplayName} (PID {Terminal.Session.ProcessId})";
         internal readonly StationSharingConsent Consent = new();
         internal Window? Prompt;
         internal string? Lease;
         internal long LastSeen = Environment.TickCount64;
-        internal readonly DesktopControl Input = new(computer);
         internal readonly DispatcherTimer Watch = new() { Interval = TimeSpan.FromSeconds(1) };
         internal readonly Button Stop = new() { Padding = new Thickness(14,7,14,7), Content = "Station available · Stop sharing" };
         internal readonly Window Indicator = new() { Title="Station sharing", Topmost=true, ResizeMode=ResizeMode.NoResize,
             SizeToContent=SizeToContent.WidthAndHeight, ShowActivated=false, WindowStartupLocation=WindowStartupLocation.Manual,
             Top=8, Left=8, WindowStyle=WindowStyle.ToolWindow };
-        internal ControlRequest Scope => new(Computer, Monitor.Id, Revision, Lease);
+        internal ControlRequest Scope => new(Computer, Monitor!.Id, Revision!, Lease);
 
         internal void Release()
         {
-            Input.Allowed = false;
+            if (Input != null) Input.Allowed = false;
             Lease = null;
             Prompt?.Close();
             Prompt = null;
-            Stop.Content = "Station available · Stop sharing";
+            Stop.Content = $"{Label} available · Stop sharing";
         }
     }
     private Share? sharing;
@@ -95,7 +118,7 @@ public sealed partial class StationWebHost
         current.Watch.Stop();
         current.Consent.End(revoke:true);
         current.Release();
-        current.Input.Dispose();
+        current.Input?.Dispose();
         if (current.Indicator.IsVisible) current.Indicator.Close();
         departure = MarkAway(current);
         Send(new { type="desktop.stopped", workspace=current.Workspace, page=current.Page, reason });
@@ -105,8 +128,12 @@ public sealed partial class StationWebHost
     {
         if (sharing != current || disposed || current.Workspace != Runtime.ContextKey ||
             Environment.TickCount64-current.LastSeen > 16000 || !Unlocked() ||
-            DesktopCapture.Inventory(current.Computer).Revision != current.Revision)
-            throw new InvalidOperationException("Sharing stopped. Check the display and enable sharing again.");
+            (current.Terminal is { } terminal
+                ? !Runtime.SharedSignInAvailable || !Runtime.IsCurrentTerminal(terminal)
+                : DesktopCapture.Inventory(current.Computer).Revision != current.Revision))
+            throw new InvalidOperationException(current.Terminal != null
+                ? "Terminal sharing stopped. Check the selected shell and connection before sharing again."
+                : "Sharing stopped. Check the display and enable sharing again.");
     }
 
     private async Task<object> EnableHost(JsonElement p)
@@ -117,7 +144,10 @@ public sealed partial class StationWebHost
             throw new InvalidOperationException("Sign in to Station on this PC and enable sharing from its active window.");
         var page = p.GetProperty("page").GetGuid().ToString();
         var workspace = Runtime.ContextKey;
-        bool Cancelled() => enablingPage != page || disposed || workspace != Runtime.ContextKey || !Unlocked();
+        var terminal = p.TryGetProperty("terminalId",out var selected)
+            ? Runtime.BindTerminal(selected.GetString() ?? "") : null;
+        bool Cancelled() => enablingPage != page || disposed || workspace != Runtime.ContextKey || !Unlocked() ||
+            (terminal != null && (!Runtime.SharedSignInAvailable || !Runtime.IsCurrentTerminal(terminal)));
         owner.Closing -= SharingWindowClosing;
         owner.Closing += SharingWindowClosing;
         enablingPage = page;
@@ -127,7 +157,9 @@ public sealed partial class StationWebHost
             // Let the WebView callback return before showing a native dialog.
             await System.Windows.Threading.Dispatcher.Yield();
             if (Cancelled() || !owner.IsActive || MessageBox.Show(owner,
-                "Make this PC available on your Parallax account? Requests to see your primary display or control this PC require your approval. Closing the Remote desktop tab or locking Windows ends sharing and clears trust.",
+                terminal == null
+                    ? "Make this PC available on your Parallax account? Requests to see your primary display or control this PC require your approval. Closing the Remote desktop tab or locking Windows ends sharing and clears trust."
+                    : $"Make {terminal.Session.DisplayName} (PID {terminal.Session.ProcessId}) available to Shuttle? An approved device can see this terminal's output and run any command as you, even after the current program exits. Only this terminal is shared. Closing or restarting the terminal, stopping sharing or locking Windows clears trust.",
                 "Enable Station sharing", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)!=MessageBoxResult.Yes || Cancelled())
                 return new { enabled=false };
             // Lookup alone must not publish presence until the host can receive requests.
@@ -138,15 +170,16 @@ public sealed partial class StationWebHost
                 local = await Runtime.ComputerSignal("",new { name=Environment.MachineName });
             if (Cancelled()) return new { enabled=false };
             string computer = local.GetProperty("id").GetGuid().ToString();
-            var inventory = DesktopCapture.Inventory(computer);
-            var current = sharing = new Share(workspace,computer,page,inventory.Revision,inventory.Monitors.Single(m=>m.Primary));
+            var current = sharing = new Share(workspace,computer,page,terminal);
             current.Stop.Click += (_,_) => { if (sharing==current) StopSharing(); };
             current.Indicator.Closed += (_,_) => { if (sharing==current) StopSharing(); };
             current.Indicator.Content = current.Stop;
             current.Indicator.Show();
             current.Watch.Tick += (_,_) => {
                 try { CheckShare(current); }
-                catch { if(sharing==current) StopSharing("Sharing stopped. Check your display and connection before enabling sharing again."); }
+                catch { if(sharing==current) StopSharing(current.Terminal == null
+                    ? "Sharing stopped. Check your display and connection before enabling sharing again."
+                    : "Terminal sharing stopped. Check the selected shell and connection before sharing again."); }
             };
             current.Watch.Start();
             return new { enabled=true, page, computer };
@@ -168,9 +201,10 @@ public sealed partial class StationWebHost
     {
         var owner=Window.GetWindow(this);
         if (owner?.IsActive!=true || current.Prompt!=null) return Task.FromResult(false);
-        var action = request.Control ? "see your primary screen and use your keyboard and mouse" : "see your primary screen";
+        var action = request.Terminal ? $"read {current.Label} and run any command as you in that terminal, even after the current program exits"
+            : request.Control ? "see your primary screen and use your keyboard and mouse" : "see your primary screen";
         var duration = remember ? "This device can reconnect with the same access until you revoke trust, stop sharing or lock Windows." : "Allow this session only.";
-        var prompt = current.Prompt = new Window { Owner=owner, Title="Station screen sharing", Width=415,
+        var prompt = current.Prompt = new Window { Owner=owner, Title=request.Terminal ? "Station terminal sharing" : "Station screen sharing", Width=415,
             SizeToContent=SizeToContent.Height, ResizeMode=ResizeMode.NoResize, WindowStartupLocation=WindowStartupLocation.CenterOwner };
         var panel = new StackPanel { Margin=new Thickness(20) };
         panel.Children.Add(new TextBlock { Text=$"Allow the requesting device to {action}?", FontSize=17, TextWrapping=TextWrapping.Wrap });
@@ -201,14 +235,25 @@ public sealed partial class StationWebHost
         var access=current.Consent;
         var generation=access.Generation;
         JsonElement data;
-        try { data=await Runtime.ComputerSignal("/status",new { page=current.Page, hosting=true }); }
+        try
+        {
+            object presence = current.Terminal != null
+                ? new { page=current.Page, hosting=true, terminal=true }
+                : new { page=current.Page, hosting=true };
+            data=await Runtime.ComputerSignal("/status",presence);
+        }
         catch (Exception error) when (generation!=access.Generation && error is not ServiceRequestException { StatusCode:409 })
         { return new { stale=true }; }
         CheckShare(current);
         current.LastSeen=Environment.TickCount64;
+        bool terminal = current.Terminal != null;
+        var local = data.GetProperty("computers").EnumerateArray().FirstOrDefault(c=>
+            c.GetProperty("local").GetBoolean() && c.GetProperty("id").GetString()==current.Computer);
+        if (local.ValueKind == JsonValueKind.Undefined) throw new InvalidOperationException("This computer has been removed.");
+        if ((local.TryGetProperty("terminal",out var advertised) && advertised.ValueKind == JsonValueKind.True) != terminal ||
+            (terminal && (!local.TryGetProperty("control",out var control) || control.ValueKind != JsonValueKind.False)))
+            throw new InvalidOperationException("Station could not confirm the requested sharing mode.");
         if (generation!=access.Generation) return new { stale=true };
-        if (!data.GetProperty("computers").EnumerateArray().Any(c=>c.GetProperty("local").GetBoolean() && c.GetProperty("id").GetString()==current.Computer))
-            throw new InvalidOperationException("This computer has been removed.");
         var signal=data.GetProperty("signal");
         if (signal.ValueKind==JsonValueKind.Null)
         {
@@ -221,10 +266,11 @@ public sealed partial class StationWebHost
         if (viewer!=null && (viewer.Length!=64 || !viewer.All(char.IsAsciiHexDigit)))
             throw new InvalidOperationException("Invalid requesting device.");
         string mode=signal.GetProperty("mode").GetString()!;
-        if (mode is not ("view" or "control")) throw new InvalidOperationException("Unexpected access level.");
+        if (terminal ? mode != "terminal" || viewer == null : mode is not ("view" or "control"))
+            throw new InvalidOperationException("Unexpected access level.");
         string session=signal.GetProperty("id").GetGuid().ToString();
         var before=access.Active;
-        if (!access.Observe(new(session,viewer,mode=="control"))) return new { stale=true };
+        if (!access.Observe(new(session,viewer,mode=="control",terminal))) return new { stale=true };
         if (!ReferenceEquals(before,access.Active))
         {
             current.Release();
@@ -279,12 +325,13 @@ public sealed partial class StationWebHost
                     await EndRequest(current);
                     return new { approved=false };
                 }
-                current.Stop.Content=request.Control ? "Control allowed · Stop sharing" : "Screen visible · Stop sharing";
+                current.Stop.Content=request.Terminal ? $"{current.Label} shared · Stop sharing"
+                    : request.Control ? "Control allowed · Stop sharing" : "Screen visible · Stop sharing";
                 return new { approved=true };
             }
             if (!access.Approved) throw new InvalidOperationException("Approve this request on the PC first.");
             if (method=="desktop.host.ice") return await Runtime.ComputerSignal("/ice",new { page=current.Page });
-            if (method=="desktop.host.frame")
+            if (method=="desktop.host.frame" && !request.Terminal && current.Monitor != null)
             {
                 var frame = DesktopCapture.Frame(current.Monitor,1440);
                 return new { frame.Width, frame.Height, frame.Jpeg };
@@ -295,7 +342,7 @@ public sealed partial class StationWebHost
                 try
                 {
                     result = await Runtime.ComputerSignal("/"+current.Computer+"/answer",new {
-                        page=current.Page, session=request.Id, mode=request.Control ? "control" : "view", sdp=p.GetProperty("sdp").GetString() });
+                        page=current.Page, session=request.Id, mode=request.Mode, sdp=p.GetProperty("sdp").GetString() });
                 }
                 catch (ServiceRequestException error) when (error.StatusCode==409)
                 {
@@ -310,7 +357,20 @@ public sealed partial class StationWebHost
                     throw new InvalidOperationException("Sharing cancelled.");
                 return new { accepted=true, count=access.Count };
             }
-            if (request.Control && access.Answered)
+            if (current.Terminal is { } terminal && request.Terminal && access.Answered)
+            {
+                if (method=="desktop.host.terminalCheck") return new { terminalId=terminal.Id };
+                if (method=="desktop.host.terminalInput")
+                {
+                    var packet = p.GetProperty("input");
+                    var sequence = packet.GetProperty("sequence").GetInt64();
+                    var data = packet.GetProperty("data").GetString();
+                    access.ConsumeTerminalInput(request, sequence, data);
+                    await terminal.Session.WriteSharedAsync(data!);
+                    return new { accepted=true, sequence };
+                }
+            }
+            if (request.Control && access.Answered && current.Input != null)
             {
                 if (method=="desktop.host.renew")
                 {

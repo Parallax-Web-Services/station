@@ -1,0 +1,17 @@
+.terminal-forward > .forward-toggle {
+  display: flex; gap: 5px; align-items: center; white-space: nowrap; color: #ff8b19;
+  background: transparent; font-size: 11px; font-weight: 600; padding: 3px;
+}
+.forward-toggle svg { width: 14px; height: 14px; }
+.forward-toggle[aria-pressed=true] { color: #fff; }
+.terminal-forward .forward-status {
+  min-height: 46px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  background: #211b16; padding: 8px 14px; color: #eee; font-size: 12px;
+  border-bottom: 1px solid #623910;
+}
+.forward-status strong { color: #ff8b19; }
+.forward-status span { flex: 1 1 195px; overflow-wrap: anywhere; }
+.forward-status button { padding: 6px 10px; background: #38332f; border-radius: 6px; color: white; }
+.forward-status .allow { background: #ff8b19; color: #09050f; }
+.terminal-forward button:hover { text-decoration: underline; }

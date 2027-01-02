@@ -363,6 +363,26 @@ public sealed class StationRuntime : IDisposable
             terminal.InFlight = true; Event?.Invoke(new { type = "terminal.output", id = terminal.Id, workspace = terminal.Workspace, data = output.ToString() });
         }
     }
+    // An ID survives a shell restart. An approval must stay with the original
+    // process, even if a different shell replaces it in the same tab.
+    internal sealed record TerminalBinding(string Id, string Workspace, int Generation, PtySession Session);
+
+    internal TerminalBinding BindTerminal(string id)
+    {
+        if (terminals.TryGetValue(id,out var terminal) && terminal.Session is PtySession session)
+        {
+            var binding = new TerminalBinding(id, terminal.Workspace, terminal.Generation, session);
+            if (IsCurrentTerminal(binding)) return binding;
+        }
+        throw new InvalidOperationException("Choose an open terminal in your current workspace.");
+    }
+
+    internal bool IsCurrentTerminal(TerminalBinding binding) =>
+        !disposed && binding.Workspace == ContextKey && terminals.TryGetValue(binding.Id,out var terminal) &&
+        terminal.Workspace == binding.Workspace && !terminal.Disposed && terminal.Ready &&
+        terminal.Generation == binding.Generation && ReferenceEquals(terminal.Session,binding.Session) &&
+        terminal.ExitCode == null && binding.Session.Running;
+
     private LocalTerminal Terminal(JsonElement p)
     {
         if (!terminals.TryGetValue(Text(p,"id"),out var terminal) || terminal.Workspace != ContextKey) throw new InvalidOperationException("Terminal belongs to another organization or is closed."); return terminal;

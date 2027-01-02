@@ -4,8 +4,12 @@ namespace Parallax.Station;
 // exact request object across asynchronous work, including a pending revoke.
 internal sealed class StationSharingConsent
 {
-    internal sealed record Request(string Id, string? Viewer, bool Control);
-    private readonly Dictionary<string,bool> trusted = new();
+    internal sealed record Request(string Id, string? Viewer, bool Control, bool Terminal=false)
+    {
+        internal string Mode => Terminal ? "terminal" : Control ? "control" : "view";
+    }
+    private readonly Dictionary<string,string> trusted = new();
+    private long lastInput;
     private string? ended;
     private bool remember;
     internal long Generation { get; private set; }
@@ -14,10 +18,12 @@ internal sealed class StationSharingConsent
     internal bool Answered { get; private set; }
     internal int Count => trusted.Count;
     internal bool Trusted => Active?.Viewer is string viewer &&
-        trusted.TryGetValue(viewer, out bool control) && (!Active.Control || control);
+        trusted.TryGetValue(viewer, out var mode) && (mode == Active.Mode || (mode == "control" && Active.Mode == "view"));
 
     internal bool Observe(Request request)
     {
+        if (request.Terminal && (request.Viewer == null || request.Control))
+            throw new InvalidOperationException("Terminal access requires a signed-in device and a terminal-only request.");
         if (request.Id == ended) return false;
         if (Active?.Id == request.Id)
         {
@@ -41,8 +47,18 @@ internal sealed class StationSharingConsent
     {
         if (!ReferenceEquals(Active,request) || !Approved || Answered) return false;
         Answered = true;
-        if (remember && request.Viewer is string viewer) trusted[viewer] = request.Control;
+        if (remember && request.Viewer is string viewer) trusted[viewer] = request.Mode;
         return true;
+    }
+
+    internal void ConsumeTerminalInput(Request request, long sequence, string? data)
+    {
+        if (!ReferenceEquals(request,Active) || !request.Terminal || !Approved || !Answered)
+            throw new InvalidOperationException("This terminal connection is no longer approved.");
+        if (sequence != lastInput+1 || sequence > 9_007_199_254_740_991 || data is not { Length: > 0 and <= 4096 })
+            throw new InvalidOperationException("Terminal input is invalid or out of order.");
+        // Consume before writing. An uncertain write must never be retried.
+        lastInput = sequence;
     }
 
     internal bool RejectAnswer(Request request)
@@ -57,6 +73,7 @@ internal sealed class StationSharingConsent
         if (revoke) trusted.Clear();
         if (Active != null) ended = Active.Id;
         Active = null;
+        lastInput = 0;
         Approved = Answered = remember = false;
         Generation++;
     }
