@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { availableModels, createProbe, inspectRoute, parseCases, replayRoute, summarizeRuns } from '../windows/Assets/Shell/router-probe.mjs';
-import { decide } from '../windows/Assets/Shell/slipstream-v1.mjs';
+import { decide, productAdvice } from '../windows/Assets/Shell/slipstream-v1.mjs';
 
 const sample = {text:'The invoice screen crashes whenever I choose a different currency.', expected:'code'};
 const advice = {status:'ok', model:'slipstream-v1', task:'code', abstained:false, reason:'matched',
@@ -164,4 +164,58 @@ test('changing simulation controls reuses the same measurement only on the same 
   assert.equal(replayRoute(sample,{privateOnly:true,testAll:false},classifier),null);
   assert.equal(replayRoute(sample,{}, {status:'skipped'}),null);
   assert.equal(replayRoute(sample,{}, {status:'unavailable'}),null);
+});
+
+test('product advice stays separate from the chat model and uses catalog metadata', async t => {
+  const item = {text:'Plan a campaign for the neighborhood launch.',expected:'analysis'};
+  const result = {...advice,task:'analysis'};
+  const baseline = await inspectRoute(item,{},mock(result));
+  assert.equal(baseline.assignment,null);
+
+  const product = {id:'pulsar',name:'Pulsar',capability:'marketing.campaign',label:'Campaign planning'};
+  const specialists = {path:['unravel'],available:['unravel','pulsar']};
+  let received;
+  const prior = globalThis.parallaxRanker;
+  t.after(() => {
+    if (prior === undefined) delete globalThis.parallaxRanker;
+    else globalThis.parallaxRanker = prior;
+  });
+  globalThis.parallaxRanker = {specialists:{catalog:[product],recommend(text,signal,context) {
+    received = {text,signal,context};
+    return {...product,status:'suggest',name:text,action:'execute',url:'https://example.invalid',path:['bogus']};
+  }}};
+  const report = await inspectRoute(item,{specialists},mock(result));
+  assert.equal(received.text,item.text);
+  assert.equal(received.signal.source,'model');
+  assert.deepEqual(received.context,specialists);
+  assert.deepEqual(report.assignment,{...product,status:'suggest',reason:'capability',path:['unravel','pulsar']});
+  assert.deepEqual(report.auto,baseline.auto);
+  assert.equal(report.passed,baseline.passed);
+  assert.ok(!JSON.stringify(report).includes(item.text));
+  assert.deepEqual(replayRoute(item,{specialists:{available:[]}},result).assignment,
+    {status:'defer',reason:'unavailable'});
+});
+
+test('private drafts, attachments and follow-ups never enter the optional product router', () => {
+  const router = {recommend:assert.fail};
+  const previous = {task:'writing',model:'parallax'};
+  for (const [draft,reason] of [
+    [{text:'Plan a campaign.',privateOnly:true},'private'],
+    [{text:'Plan a confidential campaign.'},'private'],
+    [{text:'Plan a campaign.',image:true},'attachment'],
+    [{text:'Keep going.',previous},'followup']
+  ]) {
+    const decision = decide({...draft,models:availableModels()});
+    assert.deepEqual(productAdvice(draft,decision,advice,{},router),{status:'defer',reason});
+  }
+});
+
+test('missing, broken and unknown product recommendations are safe to ignore', () => {
+  const draft = {text:'Plan a campaign.'};
+  const decision = decide({...draft,models:availableModels()});
+  assert.equal(productAdvice(draft,decision,advice,{},null),null);
+  for (const recommend of [() => { throw Error('Unavailable'); },() => ({status:'suggest',id:'unknown'})]) {
+    assert.deepEqual(productAdvice(draft,decision,advice,{},{catalog:[],recommend}),
+      {status:'defer',reason:'unavailable'});
+  }
 });

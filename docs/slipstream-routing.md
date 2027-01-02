@@ -4,6 +4,14 @@ In Ask Parallax, [Station's local policy](../windows/Assets/Shell/slipstream-v1.
 
 The policy returns `capability`, `action`, `reason`, `evidence` and, for a delegation, `specialist`. Chat capabilities use the `chat.` prefix. The specialist is a model ID or `parallax` for private routing. Station adds display metadata for the picker. A `report_gap` decision has no destination and disables Send.
 
+## Product suggestions in Auto
+
+With a compatible internal Router package, Auto can also suggest the Parallax product suited to the requested work. **Open** launches a product from Station’s existing catalog and leaves the draft in Ask. Sending the chat still uses the model shown in the separate model preview. A product suggestion conveys no tool access or permission to forward the draft. Private requests, attachments and recognized continuations skip product suggestions.
+
+In Router Debug, choose **Campaign → Request help as Pulsar → Music** to preview a request from Pulsar to Unravel. Choose **Start fresh** to clear the path. The **Available specialists** checkboxes simulate which products can participate. A repeated or unavailable specialist produces a reason for declining the referral. These choices stay in the debugger.
+
+The debug report stores product advice in `assignment`. The existing `auto.specialist` field retains its model ID. Batch labels score the classifier only. The public build and older Router packages keep the original model preview without product suggestions.
+
 ## Decision order
 
 The public build runs independently with local rules. An internal build may include an on-device Parallax Router worker. A short, clear command can use the immediate rule result. More complex drafts, task keywords in supplied text and multiple requests can benefit from the worker. Only the current text reaches it. Private-only requests, attachments, recognized follow-ups and explicit task choices bypass it.

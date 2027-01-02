@@ -1,5 +1,5 @@
 // Same public policy and worker protocol as Ask. No chat, storage, or provider client.
-import { decide, enabledModels, privateModel, routerInput, textTasks } from './slipstream-v1.mjs';
+import { decide, enabledModels, privateModel, productAdvice, routerInput, textTasks } from './slipstream-v1.mjs';
 
 export const maxCases = 100;
 export const expectations = [...textTasks, 'abstain'];
@@ -82,7 +82,7 @@ function prepare({text, expected}, settings) {
   const eligible = routerInput(draft);
   const request = { ...draft, priority, generalist, override, models };
   const input = eligible || (testAll ? text.trim() : '');
-  return {expected, testAll, eligible:Boolean(eligible), input, request};
+  return {expected, testAll, eligible:Boolean(eligible), input, request, specialists:settings.specialists};
 }
 
 export async function inspectRoute(item, settings, probe, rank) {
@@ -100,7 +100,7 @@ export function replayRoute(item, settings, classifier, rank) {
   return report(plan, classifier, rank);
 }
 
-function report({expected, testAll, eligible, request}, classifier, rank) {
+function report({expected, testAll, eligible, request, specialists}, classifier, rank) {
   const {privateOnly, image, previous, taskChoice, priority, generalist, override, models} = request;
   const rules = decide(request);
   const used = Boolean(eligible && classifier.status === 'ok');
@@ -118,8 +118,9 @@ function report({expected, testAll, eligible, request}, classifier, rank) {
   return {
     expected, actual, passed:expected && actual ? expected === actual : null,
     classifier, eligible, used, ranking, auto, rules,
+    assignment:productAdvice(request,auto,classifier,specialists),
     simulation:{privateOnly, image, previous, taskChoice, priority, generalist, override,
-      models:models.map(model => model.id), testAll}
+      models:models.map(model => model.id), testAll, specialists}
   };
 }
 

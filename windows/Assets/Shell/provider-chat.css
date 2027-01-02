@@ -78,6 +78,8 @@
 .route-preview>div{margin-right:auto}
 .route-preview strong,.route-preview span{display:block}
 .route-preview span{color:#c9b3de;font-size:11px}
+.product-suggestion strong{color:#86e4c4}
+.product-suggestion button:disabled{opacity:.6}
 .route-preview button{color:#d7baff;font-size:11px;border:0;background:none;text-decoration:underline;text-underline-offset:3px}
 .route-options{padding:3px 1px 10px;margin-bottom:9px;border-bottom:1px solid #463357;font-size:12px}
 .route-options>div,.route-options label{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
