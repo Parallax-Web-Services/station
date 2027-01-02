@@ -136,6 +136,11 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 object? result;
                 if (method.StartsWith("kontakt.", StringComparison.Ordinal)) result = await KontaktAction(method, p);
                 else if (method == "window.detach") result = await Detach(p);
+                else if (method == "agents.manage") {
+                    if (isolated) throw new InvalidOperationException("Agent credentials are unavailable in isolated windows.");
+                    var workspace = await Runtime.AgentWorkspace(p);
+                    result = AgentInfrastructure.Manage(Window.GetWindow(this)!, workspace, () => !disposed && Runtime.ContextKey == workspace.Key);
+                }
                 else if (method.StartsWith("provider.",StringComparison.Ordinal)) result = await ProviderAction(method,p);
                 else if (method.StartsWith("desktop.",StringComparison.Ordinal)) result = await RemoteDesktopAction(method,p);
                 else if (method.StartsWith("browser.",StringComparison.Ordinal)) result = await BrowserAction(method,p);
