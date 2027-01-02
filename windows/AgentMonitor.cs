@@ -56,7 +56,7 @@ internal sealed class AgentMonitor : IDisposable
         var prior = Settings;
         var next = new AgentPreferences(p.GetProperty("presence").GetBoolean(), p.GetProperty("history").GetBoolean());
         var explanation = new List<string>();
-        if (next.Presence && !prior.Presence) explanation.Add("Share this PC’s name, running agents and live session titles with your other devices.");
+        if (next.Presence && !prior.Presence) explanation.Add("Share this PC’s name, running agents and live session titles with your other devices. If conversation sync is on, share recent session titles too.");
         if (next.History && !prior.History) explanation.Add("Continuously upload past and new Codex and Claude Code user and assistant messages from Windows and WSL to your private Slipstream account. Conversations can include sensitive information. Turning sync off stops future uploads and keeps earlier copies.");
         if (explanation.Count > 0 && MessageBox.Show(owner,
             "Parallax account " + userId + " on slipstream.codes\n\n" + string.Join("\n\n",explanation) + "\n\nEnable for this account on this PC?",
@@ -93,7 +93,7 @@ internal sealed class AgentMonitor : IDisposable
                     var activity = await Snapshot();
                     stop.ThrowIfCancellationRequested();
                     var result = await api.AccountPost("station/agents",new { name=Environment.MachineName,
-                        agents=activity.GetProperty("agents"), sessions=activity.GetProperty("sessions") },stop);
+                        agents=activity.GetProperty("agents"), sessions=SharedSessions(activity, Settings.History) },stop);
                     stop.ThrowIfCancellationRequested();
                     stationId = result.GetProperty("id").GetString(); presenceIssue = null;
                 }
@@ -152,7 +152,7 @@ internal sealed class AgentMonitor : IDisposable
         JsonElement? wsl = null;
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(21));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             using var child = StartAdapter("presence");
             using var registration = timeout.Token.Register(()=>Kill(child));
             var drain = child.StandardError.BaseStream.CopyToAsync(Stream.Null,timeout.Token);
@@ -165,6 +165,11 @@ internal sealed class AgentMonitor : IDisposable
         catch { /* Windows app status remains available when WSL isn't installed. */ }
         return Combine(await processes,wsl);
     }
+
+    // Sharing activity alone does not publish titles from the local history index.
+    internal static JsonElement[] SharedSessions(JsonElement activity, bool history) =>
+        activity.GetProperty("sessions").EnumerateArray()
+            .Where(row=>history || row.GetProperty("active").GetBoolean()).ToArray();
 
     internal static JsonElement Combine(HashSet<string> processes, JsonElement? wsl)
     {
@@ -185,7 +190,14 @@ internal sealed class AgentMonitor : IDisposable
                 if (provider is not ("claude" or "codex") || id?.Length != 64 || !id.All(char.IsAsciiHexDigitLower)) continue;
                 string title = row.GetProperty("title").GetString() ?? "";
                 if (string.IsNullOrWhiteSpace(title)) title = provider + " · " + id[..8];
-                sessions.Add(new { provider,id,title,active=true });
+                if (row.TryGetProperty("active",out var flag) && flag.ValueKind == JsonValueKind.False)
+                {
+                    if (provider!="claude" || !row.TryGetProperty("source",out var source) ||
+                        source.GetString() is not ("windows" or "wsl") ||
+                        !row.TryGetProperty("updatedAt",out var when) || !when.TryGetDateTimeOffset(out var modified)) continue;
+                    sessions.Add(new { provider,id,title,active=false,source=source.GetString(),updatedAt=modified.UtcDateTime });
+                }
+                else sessions.Add(new { provider,id,title,active=true });
             }
         }
         return JsonSerializer.SerializeToElement(new { name=Environment.MachineName, wsl=wsl.HasValue,
@@ -221,7 +233,7 @@ internal sealed class AgentMonitor : IDisposable
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
             StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8
         };
-        if (mode == "sync-history")
+        if (mode is "sync-history" or "presence")
         {
             start.Environment["STATION_WINDOWS_HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             start.Environment["WSLENV"] = "STATION_WINDOWS_HOME/p" +

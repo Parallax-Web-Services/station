@@ -17,7 +17,7 @@
 .agent-pc header svg { color: #ff8316; width: 20px; height: 20px; }
 .agents-page small { color: #aeabb7; font-size: 12px; margin-left: auto; white-space: nowrap; }
 .agent-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,215px),1fr)); gap: 8px; }
-.agent-grid > div { display: flex; align-items: center; gap: 10px; background: #1d1d25; padding: 13px; border-radius: 8px; }
+.agent-grid > div, .agent-grid > button { color: #f7f5fa; display: flex; align-items: center; gap: 10px; background: #1d1d25; padding: 13px; border-radius: 8px; }
 .agent-grid i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #707076; }
 .agent-grid .running i { background: #17f691; box-shadow: 0 0 8px #14eb8566; }
 .agent-grid span { margin-left: auto; color: #aaaab2; font-size: 12px; }
@@ -37,3 +37,18 @@
 .agent-transcript article { border-top: 1px solid #ffffff1e; padding: 16px 0; }
 .agent-transcript article p { white-space: pre-wrap; color: #dfdfe5; overflow-wrap: anywhere; font-size: 14px; }
 .agent-transcript .agent-export { float: right; }
+.agent-grid > button:hover { background: #2c2a36; }
+.agent-grid > button svg { color: #ff8a15; width: 13px; }
+.agent-recent { margin-top: 22px; container-type: inline-size; }
+.agent-recent > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.agent-recent h3 { font-size: 14px; margin: 0; }
+.agent-recent > button { display: flex; width: 100%; padding: 12px 0; text-align: left; gap: 12px; border-top: 1px solid #ffffff18; color: #f3f2f7; }
+.agent-recent > button:hover { background: #ffffff08; }
+.agent-recent > button span { flex: 0 0 70px; color: #ff8a15; }
+.agent-recent small { font-weight: 400; }
+.agent-recent p { margin: 4px 0 12px; font-size: 12px; }
+@container (max-width: 500px) {
+  .agent-recent > button { display: grid; grid-template-columns: 64px minmax(0,1fr) 16px; }
+  .agent-recent small { grid-column: 2; margin-left: 0; }
+  .agent-recent svg { grid-column: 3; grid-row: 1; }
+}

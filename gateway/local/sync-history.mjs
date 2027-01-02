@@ -1,5 +1,5 @@
-import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
-import { isAbsolute, join, relative } from 'node:path';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { inventory, newestBySource } from './history-inventory.mjs';
 import { createInterface } from 'node:readline';
 import { digest, directory, fdPath, installation, readFlags, sensitive, sessionId, stateDirectory } from './observation.mjs';
 import { clean } from './router.mjs';
@@ -8,51 +8,6 @@ const CHUNK_BYTES = 500 * 1024;
 const READ_BYTES = 2 * 1024 * 1024;
 const MAX_RECORD = 32 * 1024 * 1024;
 const MAX_CHUNKS = 8;
-const uuid = /([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
-
-function sources(env) {
-  const roots = [];
-  function add(codex, claude, platform) {
-    if (isAbsolute(codex)) for (const sub of ['sessions','archived_sessions'])
-      roots.push({ provider:'codex', path:join(codex,sub), platform, depth:4 });
-    if (isAbsolute(claude)) roots.push({ provider:'claude', path:join(claude,'projects'), platform, depth:1 });
-  }
-  add(env.CODEX_HOME || join(env.HOME,'.codex'), env.CLAUDE_CONFIG_DIR || join(env.HOME,'.claude'),'wsl');
-  // The native launcher supplies this via WSLENV /p. Paths never come from
-  // uploaded JSON, saved chat records or requests from the browser.
-  if (env.STATION_WINDOWS_HOME && isAbsolute(env.STATION_WINDOWS_HOME))
-    add(join(env.STATION_WINDOWS_HOME,'.codex'), join(env.STATION_WINDOWS_HOME,'.claude'),'windows');
-  return roots;
-}
-
-function inventory(env, salt) {
-  const items = new Map();
-  function walk(root, path, depth) {
-    let fd;
-    try {
-      fd = directory(path);
-      for (const entry of readdirSync(fdPath(fd), {withFileTypes:true})) {
-        const name = entry.name;
-        if (name.startsWith('.') || entry.isSymbolicLink()) continue;
-        if (entry.isDirectory() && depth > 0) { walk(root, join(path,name), depth-1); continue; }
-        if (!entry.isFile() || !name.endsWith('.jsonl') || name.startsWith('agent-')) continue;
-        const stem = name.slice(0,-6);
-        const key = uuid.exec(stem)?.[1].toLowerCase() || join(relative(root.path,path),stem);
-        const id = sessionId(salt, root.provider, (root.platform === 'windows' ? 'windows:' : '') + key);
-        try {
-          const stat = lstatSync(fdPath(fd)+'/'+name);
-          if (!stat.isFile() || !stat.size || stat.nlink !== 1 || stat.uid !== process.getuid()) continue;
-          if (!items.has(id) || items.get(id).modified < stat.mtimeMs)
-            items.set(id, {id, provider:root.provider, name, path, modified:stat.mtimeMs, size:stat.size});
-        } catch { /* The file may have been archived during the scan. */ }
-      }
-    } catch (error) {
-      if (!['ENOENT','EACCES','ENOTDIR','ELOOP','EPERM'].includes(error.code)) throw error;
-    } finally { if (fd !== undefined) closeSync(fd); }
-  }
-  for (const root of sources(env)) walk(root,root.path,root.depth);
-  return [...items.values()];
-}
 
 // Project only explicit conversational text. Exclude injected environment,
 // app context, commands and common secret-bearing messages as a whole.
@@ -224,15 +179,25 @@ export async function historyPass(env, account, acknowledge, warnings = {}) {
   const state = stateDirectory(env.HOME,account);
   try {
     const items = inventory(env,salt);
-    const newest = items.sort((a,b) => b.modified - a.modified).slice(0,2);
+    const unchanged = new Set();
+    const eligible = job => {
+      // The priority queue and the backlog share this inventory snapshot.
+      if (unchanged.has(job)) return false;
+      const saved = state.read(job.id);
+      if (!saved || saved.pending || saved.offset !== job.size || saved.modified !== job.modified) return true;
+      unchanged.add(job);
+      return false;
+    };
+    // One pending head per source still leaves at least four of the eight
+    // slots for the rotating backlog, even if all four are continually busy.
+    const newest = newestBySource(items,{eligible});
     items.sort((a,b) => a.id.localeCompare(b.id));
     const after = state.read('after') || '';
     const index = Math.max(0, items.findIndex(job => job.id > after));
     const order = [...new Set([...newest,...items.slice(index),...items.slice(0,index)])];
     let sent = 0, more = false;
     for (const job of order) {
-      const saved = state.read(job.id);
-      if (saved && !saved.pending && saved.offset === job.size && saved.modified === job.modified) continue;
+      if (!newest.includes(job) && !eligible(job)) continue;
       let result;
       try {
         result = await transfer(job,state,acknowledge);

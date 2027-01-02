@@ -3,6 +3,8 @@ import { basename } from 'node:path';
 import { listCodex } from './codex.mjs';
 import { listClaude } from './claude.mjs';
 import { discover } from './router.mjs';
+import { claudeRecent } from './claude-desktop.mjs';
+import { inventory, newestBySource } from './history-inventory.mjs';
 import { installation, readFlags, sensitive, sessionId } from './observation.mjs';
 
 const providers = ['codex', 'claude', 'cursor', 'antigravity', 'gemini', 'copilot'];
@@ -49,24 +51,40 @@ export function processCounts(proc = '/proc') {
   return counts;
 }
 
-export async function presence({home = process.env.HOME, counts = processCounts(), codex = listCodex, claude = listClaude} = {}) {
-  const salt = installation(home);
+export async function presence({home, env = home ? {HOME:home} : process.env, counts = processCounts(),
+  codex = listCodex, claude = listClaude, now} = {}) {
+  const salt = installation(env.HOME);
   const conversations = new Map();
   const result = await discover({listCodex:codex, listClaude:async () => {
     const rows = await claude({ includeConversationId:true });
     for (const row of rows) if (row.conversationId) conversations.set(row.id, row.conversationId);
     return rows;
   }});
-  const sessions = [];
+  const live = new Map();
   const agents = providers.map(provider => {
     const rows = result.sessions.filter(s => s.provider === provider);
     for (const item of rows) {
       const id = sessionId(salt, provider, conversations.get(item.id) || item.id);
       const title = sensitive(item.title) ? '' : item.title.toWellFormed().replace(/[\p{Cc}\p{Cf}]/gu,'').trim();
-      sessions.push({provider, id, title, active:true});
+      live.set(id,{provider, id, title, active:true});
     }
     const count = Math.min(100, Math.max(counts.get(provider) || 0, rows.length));
     return {provider, active:count > 0, count};
   });
-  return {agents, sessions:sessions.slice(0,100)};
+  // Recency alone never marks a session as live or increases process counts.
+  const until = now ?? Date.now();
+  const files = inventory(env,salt,{provider:'claude',since:until - 24*60*60*1000,until});
+  const recent = newestBySource(claudeRecent(files,env,until,live),{slots:12})
+    .map(({provider,id,source,modified,title}) => ({
+      provider, id, source, active:false, updatedAt:new Date(modified).toISOString(), title,
+    }));
+  // Share the remaining live rows between providers. A full Codex server
+  // cannot crowd out an active Claude job or the recent session directory.
+  const sessions = [];
+  const jobs = ['codex','claude'].map(provider => [...live.values()].filter(row => row.provider === provider));
+  const rounds = Math.max(...jobs.map(group => group.length));
+  for (let i=0; i<rounds; i++) {
+    for (const group of jobs) if (group[i]) sessions.push(group[i]);
+  }
+  return {agents, sessions:[...sessions.slice(0,100 - recent.length), ...recent]};
 }

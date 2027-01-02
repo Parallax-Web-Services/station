@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import fs, { appendFileSync, utimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -172,4 +173,131 @@ local('markdown, tabs and multiline code round-trip, including resumable oversiz
   assert.deepEqual(all[0],first);
   assert.equal(all.at(-1).nextOffset,Buffer.byteLength(bytes));
   assert.equal(all.flatMap(row=>row.messages.map(m=>m.text)).join('')===body,true);
+});
+
+local('recent Claude metadata uses the sync identity and never opens a transcript or declares a live job',async t=>{
+  const {HOME,env,create,collect}=fixture(t);
+  env.STATION_WINDOWS_HOME=join(HOME,'windows');
+  env.CLAUDE_CONFIG_DIR=join(HOME,'custom');
+  const now = Date.UTC(2027,0,2,12);
+  const write = (name,age) => {
+    const path = create(name,claude('never publish this private prompt'));
+    const modified = new Date(now - age);
+    utimesSync(path,modified,modified);
+    return path;
+  };
+  const wsl=write('custom/projects/private/'+id+'.jsonl',60000);
+  write('windows/.claude/projects/demo/'+id.replace(/^1/,'2')+'.jsonl',86400000);
+  write('custom/projects/private/too-old.jsonl',86401000);
+  write('custom/projects/private/future.jsonl',-60000);
+  write('custom/projects/private/agent-subtask.jsonl',120000);
+  write('.codex/sessions/no-codex-history.jsonl',4000);
+  symlinkSync(wsl,join(HOME,'custom/projects/private/link.jsonl'));
+  const opened=[];
+  for (const method of ['openSync','readFileSync']) {
+    const original=fs[method];
+    t.mock.method(fs,method,(path,...args)=>{
+      if (String(path).endsWith('.jsonl')) opened.push(path);
+      return original(path,...args);
+    });
+  }
+  syncBuiltinESMExports();
+  const options={env,now,counts:new Map(),codex:async()=>[],claude:async()=>{throw Error('offline')}};
+  let result;
+  try { result=await presence(options); }
+  finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.deepEqual(opened,[]);
+  assert.deepEqual(result.agents.find(row=>row.provider==='claude'),{provider:'claude',active:false,count:0});
+  assert.deepEqual(result.sessions.map(row=>row.source),['wsl','windows']);
+  assert.notEqual(result.sessions[0].id,result.sessions[1].id);
+  assert.equal(result.sessions[0].updatedAt,new Date(now-60000).toISOString());
+  assert.doesNotMatch(JSON.stringify(result),/private|prompt|10000000-0000-|\.jsonl/);
+  const imported = (await collect()).rows.map(row=>row.id);
+  for(const row of result.sessions) {
+    assert.equal(row.active,false);
+    assert.equal(row.title,'Claude Code · '+row.id.slice(0,8));
+    assert.ok(imported.includes(row.id));
+  }
+  const withLive=await presence({...options,claude:async()=>[{id:'1234abcd',conversationId:id,title:'Running'}]});
+  assert.equal(withLive.sessions.length,2);
+  assert.equal(withLive.sessions[0].active,true);
+  assert.equal(withLive.sessions[0].id,result.sessions[0].id);
+  assert.equal(withLive.sessions[1].source,'windows');
+  assert.equal(withLive.agents.find(row=>row.provider==='claude').count,1);
+});
+
+local('100 Codex threads leave room for Claude live jobs and both platforms of recent history',async t=>{
+  const {HOME,env,create}=fixture(t);
+  env.STATION_WINDOWS_HOME=join(HOME,'windows');
+  const now=Date.UTC(2027,0,2,12);
+  for (let i=1; i<=21; i++) {
+    const root=i===21 ? 'windows/' : '';
+    const path=create(root+'.claude/projects/demo/'+i+'.jsonl',claude('private text'));
+    const modified=new Date(now-i*1000);
+    utimesSync(path,modified,modified);
+  }
+  const {sessions,agents}=await presence({env,now,counts:new Map(),
+    codex:async()=>Array.from({length:100},(_,i)=>({threadId:i.toString(16).padStart(8,'0')+id.slice(8)})),
+    claude:async()=>[{id:'babaface',title:'Claude background job'}]});
+  assert.equal(sessions.length,100);
+  assert.equal(new Set(sessions.map(row=>row.id)).size,100);
+  assert.equal(agents.find(row=>row.provider==='codex').count,100);
+  assert.equal(agents.find(row=>row.provider==='claude').count,1);
+  assert.ok(sessions.some(row=>row.provider==='claude' && row.active));
+  const recent=sessions.filter(row=>!row.active);
+  assert.equal(recent.length,12);
+  assert.equal(recent.filter(row=>row.source==='windows').length,1);
+  assert.equal(recent[0].updatedAt,new Date(now-1000).toISOString());
+});
+
+local('each provider and platform gets a recent history slot while older sessions advance',async t=>{
+  const {HOME,env,create,collect}=fixture(t);
+  env.STATION_WINDOWS_HOME=join(HOME,'windows');
+  const lanes=['.codex/sessions','windows/.codex/sessions','.claude/projects/demo','windows/.claude/projects/demo'];
+  const now=Date.now();
+  for (let i=0;i<16;i++) {
+    const lane=lanes[Math.max(0,i-12)];
+    const make=lane.includes('.codex') ? codex : claude;
+    const path=create(lane+'/'+i+'.jsonl',make('message '+i).repeat(250));
+    const modified=new Date(now-i*1000);
+    utimesSync(path,modified,modified);
+  }
+  const first=await collect(), second=await collect();
+  for (const {rows} of [first,second]) {
+    assert.equal(rows.length,8);
+    assert.deepEqual(rows.slice(0,4).map(row=>row.messages[0].text),[0,13,14,15].map(i=>'message '+i));
+  }
+  assert.equal(new Set([...first.rows,...second.rows].map(row=>row.id)).size,12);
+});
+
+local('Claude Desktop titles map only by matching session UUID and mirrors stay a single recent row',async t=>{
+  const {HOME,env,create,collect}=fixture(t);
+  env.STATION_WINDOWS_HOME=join(HOME,'win');
+  const index='win/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/claude-code-sessions/'+id+'/'+id+'/local_'+id+'.json';
+  const now=Date.now()+2000;
+  const old=create('.claude/projects/a/'+id+'.jsonl',claude('unread content'));
+  utimesSync(old,(now-5000)/1000,(now-5000)/1000);
+  create('win/.claude/projects/b/'+id+'.jsonl',claude('another private message'));
+  const options={env,counts:new Map(),codex:async()=>[],claude:async()=>[],now};
+  const write=changes=>create(index,record({cliSessionId:id,title:'A desktop fixture',privateNotes:'not for presence',...changes}));
+  write({});
+  const {sessions}=await presence(options);
+  assert.equal(sessions.length,1);
+  assert.equal(sessions[0].title,'A desktop fixture');
+  assert.equal(sessions[0].source,'windows');
+  assert.equal(sessions[0].active,false);
+  assert.doesNotMatch(JSON.stringify(sessions),/unread|private|not for presence/);
+  const stored=(await collect()).rows;
+  assert.equal(stored.length,2);
+  assert.ok(stored.some(row=>row.id===sessions[0].id));
+  write({isArchived:true});
+  assert.equal((await presence(options)).sessions.length,0);
+  for(const meta of [{cliSessionId:'unrelated'}, {title:'api_key=private'}, {title:null}]) {
+    write(meta);
+    assert.match((await presence(options)).sessions[0].title,/^Claude Code · [0-9a-f]{8}$/);
+  }
+  const target=create('unrelated.json',record({cliSessionId:id,title:'symlinked'}));
+  rmSync(join(HOME,index));
+  symlinkSync(target,join(HOME,index));
+  assert.doesNotMatch(JSON.stringify(await presence(options)),/symlinked/);
 });

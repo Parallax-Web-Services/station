@@ -106,6 +106,19 @@ public sealed class StationRuntime : IDisposable
         {
             if (!p.GetProperty("offset").TryGetInt32(out var start) || start<0) throw new ArgumentException("Invalid page.");
             path+=$"/history?offset={start}";
+            var provider=Text(p,"provider");
+            var source=Text(p,"source");
+            if (provider.Length>0)
+            {
+                if (provider is not ("codex" or "claude")) throw new ArgumentException("Unknown agent.");
+                path+="&provider="+provider;
+            }
+            if (source.Length>0)
+            {
+                if (provider.Length==0 || source.Length!=64 || !source.All(char.IsAsciiHexDigitLower))
+                    throw new ArgumentException("Invalid session.");
+                path+="&source="+source;
+            }
         }
         if (method=="activity.read")
         {

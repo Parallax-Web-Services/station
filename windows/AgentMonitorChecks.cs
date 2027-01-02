@@ -20,6 +20,16 @@ internal static class AgentMonitorChecks
         if (local.GetProperty("agents").EnumerateArray().Count(x=>x.GetProperty("active").GetBoolean()) != 3 ||
             local.GetProperty("sessions").GetArrayLength()!=1) throw new InvalidOperationException("Invalid live agent snapshot.");
 
+        var recent=AgentMonitor.Combine([],JsonSerializer.SerializeToElement(new {
+            agents=Array.Empty<object>(), sessions=new[]{new {provider="claude",id=new string('e',64),
+                active=false, title="Desktop fixture", source="windows", updatedAt="2027-01-02T15:23:20.000Z"}}
+        }));
+        var archived=AgentMonitor.SharedSessions(recent,true).Single();
+        if (AgentMonitor.SharedSessions(recent,false).Length!=0 || archived.GetProperty("active").GetBoolean() ||
+            archived.GetProperty("source").GetString()!="windows" ||
+            recent.GetProperty("agents").EnumerateArray().Any(a=>a.GetProperty("active").GetBoolean()))
+            throw new InvalidOperationException("Recent sessions must stay distinct from live jobs.");
+
         var key=new string('b',64);
         string chunk=JsonSerializer.Serialize(new {provider="claude",id=key,title="Fixture",offset=0,nextOffset=70,
             messages=new[] {new {role="user",text="Private message fixture"}}});
