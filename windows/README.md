@@ -186,6 +186,10 @@ WebView2's built-in link status bar is disabled in the packaged shell and embedd
 
 ## Infrastructure and tab identity
 
-Infrastructure replaces the Machine navigation item and contains local hardware telemetry, terminal access, and the existing Nebula and Nucleus management surfaces. Nebula and Nucleus are infrastructure capabilities and are excluded from the main app shortcuts and shared app switcher. Remote inventory remains managed in those services; Station does not invent or aggregate resource status here. The native `machine` telemetry contract and `/machine` command alias remain compatible; `/infrastructure` opens the same view.
+Open **Infrastructure** with `/infrastructure` or `/machine`. **Local Nebula fabrics** checks the default WSL distribution on open and on **Refresh**. Expand a node to see its fabric ID and device fingerprint. **Join Nebula** pairs the default Nucleus profile. Managed Meld services have separate, read-only entries and need no new invitation.
+
+Station reads literal `NUCLEUS_HOME` declarations from user systemd units for Meld gateways and Nucleus workers that require or want Meld runtimes. It uses the bundled Nucleus `identity` command to validate each profile. The badge reports local service state, which can differ from cluster connectivity. **Meld Operations** opens the administrator view of connected workers and jobs. Run `node --test tests/nebula-inventory.test.mjs` in Linux or WSL for isolated discovery checks.
+
+Local hardware, terminal access and the Nebula and Nucleus management links are also available here. Remote inventory remains in the respective services. The native `machine` telemetry contract stays compatible.
 
 Browser tabs receive real favicon changes from WebView2. The native host obtains the browser-cached favicon as PNG, bounds it to 64 KiB, and sends an image data URI to the shell. It does not forward a remote favicon URL or device credentials into the shell. Stale results are discarded after navigation or tab close; updates follow the tab’s native owner when it moves to another window. Approved product artwork is the fallback for integrated apps; local tools retain their own icons. Active tabs scroll into view as their title changes.

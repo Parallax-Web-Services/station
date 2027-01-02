@@ -28,5 +28,16 @@
     <Content Include="ThirdParty\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\artifacts\local-agent\*" Link="LocalAgent\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Shell\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\nucleus\member.sh;..\nucleus\bin\nucleus-linux-amd64;..\nucleus\bin\nucleus-linux-arm64"
+             Link="Nucleus\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="BuildNucleus" BeforeTargets="PrepareForBuild"
+          Inputs="$(MSBuildProjectDirectory)\..\nucleus\go.mod;$(MSBuildProjectDirectory)\..\nucleus\go.sum;$(MSBuildProjectFullPath)"
+          Outputs="$(MSBuildProjectDirectory)\..\nucleus\bin\nucleus-linux-amd64;$(MSBuildProjectDirectory)\..\nucleus\bin\nucleus-linux-arm64">
+    <MakeDir Directories="..\nucleus\bin" />
+    <Exec WorkingDirectory="..\nucleus" EnvironmentVariables="GOWORK=off;GOOS=linux;GOARCH=amd64;CGO_ENABLED=0"
+          Command="go build -mod=readonly -trimpath -ldflags=&quot;-s -w&quot; -o bin/nucleus-linux-amd64 github.com/Parallax-Web-Services/nucleus/cmd/nucleus" />
+    <Exec WorkingDirectory="..\nucleus" EnvironmentVariables="GOWORK=off;GOOS=linux;GOARCH=arm64;CGO_ENABLED=0"
+          Command="go build -mod=readonly -trimpath -ldflags=&quot;-s -w&quot; -o bin/nucleus-linux-arm64 github.com/Parallax-Web-Services/nucleus/cmd/nucleus" />
+  </Target>
 </Project>

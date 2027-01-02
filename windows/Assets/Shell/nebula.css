@@ -1,0 +1,19 @@
+.nebula-membership .surface { padding: 0 20px; }
+.nebula-membership .surface > p { margin: 18px 0; overflow-wrap: anywhere; }
+.nebula-row, .nebula-operations { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.nebula-row { padding: 16px 0; }
+.nebula-row + .nebula-row { border-top: 1px solid var(--station-line); }
+.nebula-row img { width: 34px; height: 34px; object-fit: contain; }
+.nebula-profile { flex: 1 1 190px; min-width: 0; overflow-wrap: anywhere; }
+.nebula-profile h3 { margin-bottom: 4px; }
+.nebula-row .status { font-size: 11px; text-transform: none; padding: 4px 8px; }
+.nebula-identity, .nebula-operations { color: #b6a4c9; font-size: 11px; line-height: 1.65; }
+.nebula-identity summary { cursor: pointer; width: fit-content; }
+.nebula-identity summary:hover { color: #eee1ff; }
+.nebula-identity dl { margin: 6px 0 0; }
+.nebula-identity dd { margin: 0 0 4px; color: #ded2ef; user-select: text; }
+.nebula-actions { padding-bottom: 16px; line-height: 1.6; }
+.nebula-actions .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.nebula-actions p:not(:empty)[role=status] { margin-top: 12px; }
+.nebula-operations { margin: 10px 0 24px; }
+.nebula-operations span { flex: 1 1 230px; }

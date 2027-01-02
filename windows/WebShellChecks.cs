@@ -372,6 +372,16 @@ internal static class WebShellChecks
         await Click(".sidebar-tools button","Infrastructure");
         await Wait("!!document.querySelector('.tab-pane.active progress')","Native telemetry did not render in React.");
         await Wait("document.querySelectorAll('.tab-pane.active [data-infrastructure]').length===2 && !document.querySelector('.home-apps [aria-label=\"Open NEBULA\"]') && !document.querySelector('.home-apps [aria-label=\"Open NUCLEUS\"]')","Infrastructure services were not grouped with hardware.");
+        await Wait("!!document.querySelector('.tab-pane.active .nebula-membership [aria-busy=false]')","Local Nebula inventory did not finish.");
+        var inventory = await Rpc("nebula.inventory");
+        foreach (var service in inventory.GetProperty("services").EnumerateArray())
+        {
+            var profile = service.GetProperty("identity");
+            if (profile.ValueKind != JsonValueKind.Object) continue;
+            var node = JsonSerializer.Serialize(profile.GetProperty("node_id").GetString()![..12]);
+            await Wait($"[...document.querySelectorAll('.tab-pane.active [data-meld-service]')].some(row => row.innerText.includes({node}))",
+                "A local Meld node was missing before opening the default pairing controls.");
+        }
         await Capture("shell-machine");
         File.Copy(Path.Combine(AppContext.BaseDirectory,"Assets","Shell","assets","quark-102.png"),Path.Combine(output,"fixture","favicon.png"),true);
         File.WriteAllText(Path.Combine(output,"fixture","station-test.html"),"<!doctype html><title>Station isolated browser proof</title><link rel=icon type=image/png href=/favicon.png><h1>Separate app surface</h1><div style='position:fixed;left:20%;top:20%;height:10%;width:10%;background:#206ac3'></div>");

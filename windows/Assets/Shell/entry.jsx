@@ -13,6 +13,7 @@ import LocalSessions from './LocalSessions';
 import ForwardTerminal from './ForwardTerminal';
 import Shuttles from './Shuttles';
 import BrowserControls from './BrowserControls';
+import NebulaMembership from './NebulaMembership';
 import ProviderChat, { ProviderKeys, cloudComposer, confirmLeaveChat } from './ProviderChat';
 import SlipstreamWorkspace from './SlipstreamWorkspace';
 import { call, subscribe } from './bridge';
@@ -661,6 +662,7 @@ function Infrastructure({ active, workspace, run, openBrowser, openTerminal }) {
   useEffect(()=>{if(!active)return;const refresh=()=>run(async()=>setData(await call('machine')));refresh();const timer=setInterval(refresh,2000);return()=>clearInterval(timer);},[active]);
   const used=data?(data.totalMemory-data.availableMemory)/1073741824:0,total=data?data.totalMemory/1073741824:0;
   return <div className="station-page infrastructure-page"><Heading eyebrow={workspace?.name||'PARALLAX STATION'} title="Infrastructure">The hardware, networks, and execution environments that support your workspace.</Heading>
+    <NebulaMembership active={active} openBrowser={openBrowser} />
     <section className="infrastructure-local"><div className="section-heading"><div><span className="eyebrow">LOCAL HARDWARE</span><h2>{data?.name||'This computer'}</h2></div><Button quiet icon={CommandLineIcon} onClick={openTerminal}>Open terminal</Button></div>
       {data?<><p className="muted">{data.operatingSystem} · {data.processors} logical processors · Local device</p><div className="machine-grid"><section className="surface metric"><span>CPU utilization</span><strong>{data.cpuPercent==null?'Measuring…':`${data.cpuPercent.toFixed(0)}%`}</strong><progress max="100" value={data.cpuPercent||0}/></section><section className="surface metric"><span>Memory</span><strong>{used.toFixed(1)} <small>/ {total.toFixed(1)} GiB</small></strong><progress max="100" value={100*used/total}/></section></div></>:<p className="muted">Reading this device…</p>}
     </section>

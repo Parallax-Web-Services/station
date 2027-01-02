@@ -162,6 +162,20 @@ public sealed class StationRuntime : IDisposable
         switch (method)
         {
             case "bootstrap": return await Bootstrap();
+            case "nebula.inventory" when isolated:
+                return new {
+                    identity = new { node_id = "default-fixture" },
+                    services = new[] { new { kind = "worker", state = "active", identity = new {
+                        node_id = "meld-fixture-001", fabric_id = "fixture-fabric", name = "Station fixture"
+                    } } }
+                };
+            case "nebula.status" or "nebula.request" or "nebula.accept" or "nebula.console" when isolated:
+                throw new InvalidOperationException("Local Nucleus operations are unavailable in isolated windows.");
+            case "nebula.status": return await NebulaMembership.Status();
+            case "nebula.inventory": return await NebulaMembership.Inventory();
+            case "nebula.request": return await NebulaMembership.Import(invitation: true);
+            case "nebula.accept": return await NebulaMembership.Import(invitation: false);
+            case "nebula.console": return NebulaMembership.OpenConsole(Text(p, "action"));
             case "auth.open":
                 using (var candidate = new SlipstreamClient(Text(p,"origin")))
                 { await DefaultBrowser.OpenExternal(new Uri(candidate.Origin,"auth/cli")); }
