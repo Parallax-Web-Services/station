@@ -10,6 +10,22 @@ internal sealed class ControlFailure(int status,string message):Exception(messag
 // Exactly one selected monitor owns input. No packet queues or command retries.
 internal sealed class DesktopControl:IDisposable
 {
+    // SendInput can return before the window under an initial click becomes
+    // foreground. Accept only that one activation, never an unrelated focus
+    // change or any transition while a key is held.
+    internal sealed class InputFocus(IntPtr foreground, IntPtr clicked, long started)
+    {
+        internal bool Matches(IntPtr window,long now)
+        {
+            if(window==IntPtr.Zero)return false;
+            if(window==foreground)return true;
+            if(window!=clicked || now-started>500)return false;
+            foreground=window;
+            clicked=IntPtr.Zero;
+            return true;
+        }
+    }
+
     private sealed class Lease(string id,string monitor,string revision)
     {
         internal readonly string Id=id,MonitorId=monitor,Revision=revision;
@@ -17,9 +33,11 @@ internal sealed class DesktopControl:IDisposable
         internal long Sequence;internal long Deadline=Environment.TickCount64+5000;
         internal readonly HashSet<int> Keys=[];
         internal readonly HashSet<string> Buttons=[];
+        internal InputFocus? Focus;
+        internal bool Holding => Keys.Count>0 || Buttons.Count>0;
     }
     private readonly object gate=new();private readonly string hostId;private readonly Timer timer;private readonly IntPtr testWindow;
-    private Lease? lease;private bool allowed;private IntPtr inputWindow;private long rateWindow;private int rateCount;
+    private Lease? lease;private bool allowed;private long rateWindow;private int rateCount;
     internal DesktopControl(string hostId,IntPtr testWindow=default){this.hostId=hostId;this.testWindow=testWindow;timer=new Timer(_=>{lock(gate){Expire();}},null,250,250);}
     internal bool Allowed{get{lock(gate)return allowed;}set{lock(gate){if(!value)Release();allowed=value;}}}
     internal string Status{get{lock(gate){Expire();return lease is null?"No device is controlling this host.":$"Control active · selected monitor · expires {lease.Expires:HH:mm:ss} UTC";}}}
@@ -64,18 +82,27 @@ internal sealed class DesktopControl:IDisposable
                     if(request.Type=="pointerUp" && !current.Buttons.Contains(request.Button!))throw new ControlFailure(409,"Pointer button was not held by this lease.");
                 }
                 CheckTestTarget(x,y);
+                if(request.Type=="pointerDown" && !current.Holding)
+                {
+                    const uint rootWindow=2;
+                    var target=WindowFromPhysicalPoint(new NativePoint{X=x,Y=y});
+                    var clicked=target==IntPtr.Zero || testWindow!=IntPtr.Zero ? IntPtr.Zero : GetAncestor(target,rootWindow);
+                    current.Focus=new(GetForegroundWindow(),clicked,Environment.TickCount64);
+                }
                 var monitors=inventory.Monitors;int left=monitors.Min(m=>m.Bounds.X),top=monitors.Min(m=>m.Bounds.Y),right=monitors.Max(m=>m.Bounds.X+m.Bounds.Width),bottom=monitors.Max(m=>m.Bounds.Y+m.Bounds.Height);
                 Send(Mouse((int)Math.Round((x-left)*65535.0/Math.Max(1,right-left-1)),(int)Math.Round((y-top)*65535.0/Math.Max(1,bottom-top-1)),0x8000|0x4000|0x0001|flags));
-                if(request.Type=="pointerDown"){current.Buttons.Add(request.Button!);inputWindow=GetForegroundWindow();}else if(request.Type=="pointerUp")current.Buttons.Remove(request.Button!);
+                if(request.Type=="pointerDown")current.Buttons.Add(request.Button!);else if(request.Type=="pointerUp")current.Buttons.Remove(request.Button!);
             }
             else if(request.Type is "keyDown" or "keyUp")
             {
                 if(request.Key is not int key || !ValidKey(key))throw new ControlFailure(400,"Unsupported virtual key.");
-                CheckKeyboardTarget(monitor.Bounds);
+                var target=CheckKeyboardTarget(monitor.Bounds);
                 bool down=request.Type=="keyDown";
                 if(down && current.Keys.Contains(key))throw new ControlFailure(409,"Key is already held.");
                 if(!down && !current.Keys.Contains(key))throw new ControlFailure(409,"Key was not held by this lease.");
-                Send(Keyboard(key,!down));if(down){current.Keys.Add(key);inputWindow=GetForegroundWindow();}else current.Keys.Remove(key);
+                Send(Keyboard(key,!down));
+                if(down){current.Keys.Add(key);current.Focus=new(target,IntPtr.Zero,Environment.TickCount64);}
+                else current.Keys.Remove(key);
             }
             else throw new ControlFailure(400,"Unsupported input type.");
             return new{accepted=true,sequence=current.Sequence};
@@ -99,7 +126,7 @@ internal sealed class DesktopControl:IDisposable
     private void Expire()
     {
         if(lease is null)return;
-        try{if(Environment.TickCount64>=lease.Deadline || ((lease.Keys.Count>0 || lease.Buttons.Count>0) && inputWindow!=GetForegroundWindow()) || DesktopCapture.Inventory(hostId).Revision!=lease.Revision)Release();}
+        try{if(Environment.TickCount64>=lease.Deadline || (lease.Holding && lease.Focus?.Matches(GetForegroundWindow(),Environment.TickCount64)!=true) || DesktopCapture.Inventory(hostId).Revision!=lease.Revision)Release();}
         catch{Release();}
     }
     private void CheckDesktop()
@@ -111,12 +138,13 @@ internal sealed class DesktopControl:IDisposable
         if(testWindow==IntPtr.Zero)return;
         if(GetForegroundWindow()!=testWindow || !GetWindowRect(testWindow,out var rect) || x<rect.Left||x>=rect.Right||y<rect.Top||y>=rect.Bottom)throw new ControlFailure(403,"Test input must stay inside the foreground test window.");
     }
-    private void CheckKeyboardTarget(DesktopBounds monitor)
+    private IntPtr CheckKeyboardTarget(DesktopBounds monitor)
     {
         IntPtr window=GetForegroundWindow();
         if(window==IntPtr.Zero || (testWindow!=IntPtr.Zero && window!=testWindow) || !GetWindowRect(window,out var rect))throw new ControlFailure(403,"No permitted foreground keyboard target.");
         int x=rect.Left+(rect.Right-rect.Left)/2,y=rect.Top+(rect.Bottom-rect.Top)/2;
         if(x<monitor.X || x>=monitor.X+monitor.Width || y<monitor.Y || y>=monitor.Y+monitor.Height)throw new ControlFailure(403,"Keyboard focus moved outside the selected monitor.");
+        return window;
     }
     private void Release()
     {
@@ -137,8 +165,11 @@ internal sealed class DesktopControl:IDisposable
     [StructLayout(LayoutKind.Sequential)]private struct MouseInput{public int X,Y;public uint Data,Flags,Time;public UIntPtr Extra;}
     [StructLayout(LayoutKind.Sequential)]private struct KeyboardInput{public ushort Key,Scan;public uint Flags,Time;public UIntPtr Extra;}
     [StructLayout(LayoutKind.Sequential)]private struct Rect{public int Left,Top,Right,Bottom;}
+    [StructLayout(LayoutKind.Sequential)]private struct NativePoint{public int X,Y;}
     [DllImport("user32.dll",SetLastError=true)]private static extern uint SendInput(uint count,NativeInput[] input,int size);
     [DllImport("user32.dll")]private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]private static extern IntPtr WindowFromPhysicalPoint(NativePoint point);
+    [DllImport("user32.dll")]private static extern IntPtr GetAncestor(IntPtr window,uint flags);
     [DllImport("user32.dll")]private static extern bool GetWindowRect(IntPtr window,out Rect rect);
     [DllImport("user32.dll")]private static extern IntPtr OpenInputDesktop(uint flags,bool inherit,uint access);
     [DllImport("user32.dll")]private static extern bool CloseDesktop(IntPtr desktop);

@@ -8,7 +8,8 @@ namespace Parallax.Station;
 internal static class DeviceCredential
 {
     private static string Target(string scope) => "Parallax.Station/" +
-        (scope.StartsWith("Chat/",StringComparison.Ordinal) || scope.StartsWith("Agents/",StringComparison.Ordinal) ? scope : "Slipstream/" + scope);
+        (scope.StartsWith("Chat/",StringComparison.Ordinal) || scope.StartsWith("Agents/",StringComparison.Ordinal) ||
+         scope.StartsWith("Desktop/",StringComparison.Ordinal) ? scope : "Slipstream/" + scope);
     public static void Save(string origin, string token)
     {
         byte[] bytes = Encoding.Unicode.GetBytes(token);

@@ -17,8 +17,12 @@ Each Station forwards one selected terminal at a time. Selecting a different loc
 1. Sign in to the same Parallax account on both devices. Older connections may need to reconnect once to enable shared sign-in.
 2. On Windows, open **Remote desktop → Enable sharing**. Confirm availability locally and keep the tab open. The floating Station window always offers **Stop sharing**.
 3. In Shuttle, open **Stations**, select your PC and tap **Connect**. In Station use **Remote desktop → View computers**. Select the online PC and request viewing or keyboard and mouse control.
-4. Review the request on the PC. Only approve your own request. Choose **Allow once** or explicitly trust the signed-in device for this level of access during this sharing period. Browser requests always require approval. Viewing permission cannot be upgraded to control without approval.
-5. **Disconnect** ends this session. **Revoke trust** also forgets trusted devices. **Stop sharing**, locking Windows, closing the tab or changing workspaces ends sharing and clears trust. A disconnected PC may appear online for up to 24 seconds.
+4. Check the device and access level in the Windows prompt. Only approve requests you initiated. Choose **Allow once** or choose **Trust for viewing** or **Trust for control**. Trust for control also allows viewing. Going from viewing to control needs a new decision. Browser viewers always require approval.
+5. **Disconnect** ends this session. **Stop sharing**, locking Windows, closing the tab or changing workspaces ends sharing. A disconnected PC may appear online for up to 24 seconds. When you enable sharing again, the same trusted device can reconnect without another prompt.
+
+Windows Credential Manager stores saved desktop permissions for this workspace and PC registration. A fresh sign-in on the phone has a new device identity. Names alone never grant access. **Remote desktop → Revoke trust** clears all saved desktop permissions for this workspace on this PC and ends the active desktop session. You can also revoke trust while sharing is off. Terminal forwarding has its own approvals.
+
+Shuttle 0.21.2 waits for Windows to confirm control before it sends touches or keystrokes. If the screen appears but control never starts, check that you opened the updated Station build. After an input rejection or a brief interruption the video can stay open in view-only mode. Tap **Retry control** to request a fresh connection in the same tab. Station releases held keys and buttons and Shuttle discards pending input.
 
 The host shares the primary display at up to 1440 pixels wide. The optional control channel accepts sequenced pointer and keyboard events. Control leases expire after five seconds without renewal. A display change or loss of the signaling heartbeat stops sharing. Sessions last up to one hour. This preview does not wake a sleeping PC or unlock Windows.
 

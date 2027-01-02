@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -24,6 +25,7 @@ public sealed partial class StationWebHost
             Computer = computer;
             Page = page;
             Terminal = terminal;
+            Consent = new StationSharingConsent(terminal==null ? StationDesktopTrust.For(workspace,computer) : null);
             if (terminal != null)
             {
                 Stop.Content = $"{Label} available · Stop sharing";
@@ -38,9 +40,11 @@ public sealed partial class StationWebHost
 
         internal string Label => Terminal == null ? "Station" :
             $"{Terminal.Session.DisplayName} (PID {Terminal.Session.ProcessId})";
-        internal readonly StationSharingConsent Consent = new();
+        internal readonly StationSharingConsent Consent;
+        internal string? ViewerName;
         internal Window? Prompt;
         internal string? Lease;
+        internal bool ViewOnly;
         internal long LastSeen = Environment.TickCount64;
         internal readonly DispatcherTimer Watch = new() { Interval = TimeSpan.FromSeconds(1) };
         internal readonly Button Stop = new() { Padding = new Thickness(14,7,14,7), Content = "Station available · Stop sharing" };
@@ -49,10 +53,16 @@ public sealed partial class StationWebHost
             Top=8, Left=8, WindowStyle=WindowStyle.ToolWindow };
         internal ControlRequest Scope => new(Computer, Monitor!.Id, Revision!, Lease);
 
-        internal void Release()
+        internal void ReleaseInput()
         {
             if (Input != null) Input.Allowed = false;
             Lease = null;
+        }
+
+        internal void Release()
+        {
+            ReleaseInput();
+            ViewOnly = false;
             Prompt?.Close();
             Prompt = null;
             Stop.Content = $"{Label} available · Stop sharing";
@@ -77,8 +87,8 @@ public sealed partial class StationWebHost
     private async Task EndRequest(Share current, bool revoke=false)
     {
         var session = current.Consent.Active?.Id;
-        current.Consent.End(revoke);
-        current.Release();
+        try { current.Consent.End(revoke); }
+        finally { current.Release(); }
         if (session == null || current.Workspace != Runtime.ContextKey) return;
         try { await Runtime.ComputerSignal("/"+current.Computer+"/stop", new { page=current.Page, session }); }
         catch (ServiceRequestException error) when (error.StatusCode == 409) { /* Already ended by the viewer. */ }
@@ -116,7 +126,9 @@ public sealed partial class StationWebHost
         if (sharing is not Share current) return;
         sharing = null;
         current.Watch.Stop();
-        current.Consent.End(revoke:true);
+        // Closing, locking and stopping all release the live session. Only
+        // explicit revocation erases a saved desktop permission.
+        current.Consent.End(revoke:current.Terminal!=null);
         current.Release();
         current.Input?.Dispose();
         if (current.Indicator.IsVisible) current.Indicator.Close();
@@ -127,9 +139,9 @@ public sealed partial class StationWebHost
     private void CheckShare(Share current)
     {
         if (sharing != current || disposed || current.Workspace != Runtime.ContextKey ||
-            Environment.TickCount64-current.LastSeen > 16000 || !Unlocked() ||
+            Environment.TickCount64-current.LastSeen > 16000 || !Unlocked() || !Runtime.SharedSignInAvailable ||
             (current.Terminal is { } terminal
-                ? !Runtime.SharedSignInAvailable || !Runtime.IsCurrentTerminal(terminal)
+                ? !Runtime.IsCurrentTerminal(terminal)
                 : DesktopCapture.Inventory(current.Computer).Revision != current.Revision))
             throw new InvalidOperationException(current.Terminal != null
                 ? "Terminal sharing stopped. Check the selected shell and connection before sharing again."
@@ -158,7 +170,7 @@ public sealed partial class StationWebHost
             await System.Windows.Threading.Dispatcher.Yield();
             if (Cancelled() || !owner.IsActive || MessageBox.Show(owner,
                 terminal == null
-                    ? "Make this PC available on your Parallax account? Requests to see your primary display or control this PC require your approval. Closing the Remote desktop tab or locking Windows ends sharing and clears trust."
+                    ? "Share your primary screen on your Parallax account? Trusted devices can reconnect with their saved permissions. Other requests need your approval. Lock Windows or close the Remote desktop tab to stop sharing."
                     : $"Make {terminal.Session.DisplayName} (PID {terminal.Session.ProcessId}) available to Shuttle? An approved device can see this terminal's output and run any command as you, even after the current program exits. Only this terminal is shared. Closing or restarting the terminal, stopping sharing or locking Windows clears trust.",
                 "Enable Station sharing", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)!=MessageBoxResult.Yes || Cancelled())
                 return new { enabled=false };
@@ -176,7 +188,7 @@ public sealed partial class StationWebHost
             current.Indicator.Content = current.Stop;
             current.Indicator.Show();
             current.Watch.Tick += (_,_) => {
-                try { CheckShare(current); }
+                try { CheckShare(current); current.Consent.CheckSavedAccess(); }
                 catch { if(sharing==current) StopSharing(current.Terminal == null
                     ? "Sharing stopped. Check your display and connection before enabling sharing again."
                     : "Terminal sharing stopped. Check the selected shell and connection before sharing again."); }
@@ -197,38 +209,58 @@ public sealed partial class StationWebHost
 
     // A non-modal local prompt keeps the Stop button and heartbeat responsive.
     // A replaced or revoked request closes this prompt immediately.
-    private Task<bool> ConfirmRequest(Share current, StationSharingConsent.Request request, bool remember)
+    private enum Decision { Decline, Once, Remember }
+
+    private Task<Decision> ConfirmRequest(Share current, StationSharingConsent.Request request, bool remember)
     {
         var owner=Window.GetWindow(this);
-        if (owner?.IsActive!=true || current.Prompt!=null) return Task.FromResult(false);
+        if (owner==null || (request.Terminal && !owner.IsActive) || current.Prompt!=null)
+            return Task.FromResult(Decision.Decline);
         var action = request.Terminal ? $"read {current.Label} and run any command as you in that terminal, even after the current program exits"
             : request.Control ? "see your primary screen and use your keyboard and mouse" : "see your primary screen";
-        var duration = remember ? "This device can reconnect with the same access until you revoke trust, stop sharing or lock Windows." : "Allow this session only.";
-        var prompt = current.Prompt = new Window { Owner=owner, Title=request.Terminal ? "Station terminal sharing" : "Station screen sharing", Width=415,
+        bool canSave = !request.Terminal && request.Viewer!=null;
+        var duration = canSave
+            ? "Trust lets this signed-in device reconnect with this access whenever you enable sharing, until you revoke trust in Remote desktop."
+            : remember ? "This device can reconnect with the same access until you revoke trust, stop forwarding or lock Windows." : "Allow this session only.";
+        var prompt = current.Prompt = new Window { Owner=owner, ShowActivated=owner.IsActive,
+            Title=request.Terminal ? "Station terminal sharing" : "Station screen sharing", Width=460,
             SizeToContent=SizeToContent.Height, ResizeMode=ResizeMode.NoResize, WindowStartupLocation=WindowStartupLocation.CenterOwner };
         var panel = new StackPanel { Margin=new Thickness(20) };
-        panel.Children.Add(new TextBlock { Text=$"Allow the requesting device to {action}?", FontSize=17, TextWrapping=TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text=$"Allow this device to {action}?", FontSize=17, TextWrapping=TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text=current.ViewerName, FontWeight=FontWeights.SemiBold, Margin=new Thickness(0,12,0,0), TextWrapping=TextWrapping.Wrap });
         panel.Children.Add(new TextBlock { Text=duration+" Only approve a request you initiated.", Margin=new Thickness(0,12,0,16), TextWrapping=TextWrapping.Wrap });
         var buttons=new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right };
         var allow=new Button { Content=remember ? "Allow and trust" : "Allow once", Padding=new Thickness(14,6,14,6) };
         var decline=new Button { Content="Decline", Padding=allow.Padding, Margin=new Thickness(10,0,0,0), IsDefault=true };
+        var result = Decision.Decline;
         buttons.Children.Add(allow);
+        if (canSave)
+        {
+            var trust=new Button { Content=request.Control ? "Trust for control" : "Trust for viewing",
+                Padding=allow.Padding, Margin=decline.Margin };
+            trust.Click += (_,_) => { result=Decision.Remember; prompt.Close(); };
+            buttons.Children.Add(trust);
+        }
         buttons.Children.Add(decline);
         panel.Children.Add(buttons);
         prompt.Content=panel;
-        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool accepted=false;
-        allow.Click += (_,_) => { accepted=true; prompt.Close(); };
+        var decision = new TaskCompletionSource<Decision>(TaskCreationOptions.RunContinuationsAsynchronously);
+        allow.Click += (_,_) => { result=remember ? Decision.Remember : Decision.Once; prompt.Close(); };
         decline.Click += (_,_) => prompt.Close();
         prompt.PreviewKeyDown += (_,e) => { if (e.Key==System.Windows.Input.Key.Escape) prompt.Close(); };
         prompt.Closed += (_,_) => {
             if (current.Prompt==prompt) current.Prompt=null;
-            decision.TrySetResult(accepted);
+            decision.TrySetResult(result);
         };
         prompt.Show();
-        decline.Focus();
+        if (prompt.ShowActivated) decline.Focus();
         return decision.Task;
     }
+
+    internal static bool TransientHeartbeat(Exception error) => error is
+        ServiceNetworkException { HttpRequestError: HttpRequestError.ConnectionError or
+            HttpRequestError.NameResolutionError or HttpRequestError.ResponseEnded } or
+        ServiceRequestException { StatusCode: 502 or 503 or 504 };
 
     private async Task<object> PollHost(Share current)
     {
@@ -240,11 +272,22 @@ public sealed partial class StationWebHost
             object presence = current.Terminal != null
                 ? new { page=current.Page, hosting=true, terminal=true }
                 : new { page=current.Page, hosting=true };
-            data=await Runtime.ComputerSignal("/status",presence);
+            try { data=await Runtime.ComputerSignal("/status",presence); }
+            catch (Exception error) when (current.Terminal==null && TransientHeartbeat(error))
+            {
+                // Recheck this page's presence once, within the existing
+                // watchdog. No retry for session actions, input or approvals.
+                await Task.Delay(250);
+                if (generation!=access.Generation) return new { stale=true };
+                CheckShare(current);
+                access.CheckSavedAccess();
+                data=await Runtime.ComputerSignal("/status",presence);
+            }
         }
-        catch (Exception error) when (generation!=access.Generation && error is not ServiceRequestException { StatusCode:409 })
+        catch (Exception error) when (generation!=access.Generation && TransientHeartbeat(error))
         { return new { stale=true }; }
         CheckShare(current);
+        access.CheckSavedAccess();
         current.LastSeen=Environment.TickCount64;
         bool terminal = current.Terminal != null;
         var local = data.GetProperty("computers").EnumerateArray().FirstOrDefault(c=>
@@ -274,6 +317,7 @@ public sealed partial class StationWebHost
         if (!ReferenceEquals(before,access.Active))
         {
             current.Release();
+            current.ViewerName=signal.GetProperty("viewerName").GetString();
             current.Stop.Content="Request waiting in Station · Stop sharing";
         }
         bool accepted=signal.GetProperty("accepted").GetBoolean();
@@ -281,11 +325,34 @@ public sealed partial class StationWebHost
         // The shell needs only the ability to offer trust, never a device identifier.
         return new { signal=new { id=session, mode, accepted, canTrust=viewer!=null,
             viewerName=signal.GetProperty("viewerName"), sdp=signal.GetProperty("sdp") },
-            trusted=access.Trusted, count=access.Count };
+            review=!terminal && !access.Trusted, trusted=access.Trusted, count=access.Count };
     }
 
     private async Task<object> HostAction(string method, JsonElement p)
     {
+        if (method is "desktop.host.saved" or "desktop.host.forget")
+        {
+            // This action can only inspect the count or remove access. A grant
+            // requires local confirmation and a server-accepted answer.
+            if (isolated || Runtime.Workspace?.Origin!="https://slipstream.codes")
+                return new { count=0 };
+            var saved=StationDesktopTrust.For(Runtime.ContextKey,"");
+            if (method=="desktop.host.forget")
+            {
+                if (sharing is { Terminal:null } active && active.Workspace==Runtime.ContextKey)
+                {
+                    // A second Remote desktop tab may own this host. Tear down
+                    // its peer too, even if Windows cannot clear the vault.
+                    try { saved.Forget(); }
+                    finally { StopSharing(); }
+                }
+                else saved.Forget();
+                return new { count=0 };
+            }
+            try { return new { count=saved.Count() }; }
+            catch (Exception e) when (e is JsonException or InvalidOperationException)
+            { return new { count=-1 }; }
+        }
         if (method=="desktop.host.enable") return await EnableHost(p);
         if (!isolated && method=="desktop.host.disable" && enablingPage!=null && p.GetProperty("page").GetString()==enablingPage)
         {
@@ -316,11 +383,13 @@ public sealed partial class StationWebHost
             if (method=="desktop.host.stop") { await EndRequest(current); return new { stopped=true }; }
             if (method=="desktop.host.approve" && !access.Approved)
             {
-                bool remember=request.Viewer!=null && p.GetProperty("remember").GetBoolean();
-                bool confirmed=!access.Trusted && await ConfirmRequest(current,request,remember);
+                // Only the native dialog can opt in to persistent desktop trust.
+                // A shell-supplied flag is limited to the current terminal.
+                bool remember=request.Terminal && request.Viewer!=null && p.GetProperty("remember").GetBoolean();
+                var decision=access.Trusted ? Decision.Decline : await ConfirmRequest(current,request,remember);
                 if (current!=sharing || !ReferenceEquals(request,access.Active)) return new { approved=false };
                 CheckShare(current);
-                if (!access.Approve(request,confirmed,remember))
+                if (!access.Approve(request,decision!=Decision.Decline,decision==Decision.Remember))
                 {
                     await EndRequest(current);
                     return new { approved=false };
@@ -370,30 +439,42 @@ public sealed partial class StationWebHost
                     return new { accepted=true, sequence };
                 }
             }
-            if (request.Control && access.Answered && current.Input != null)
+            if (request.Control && access.Answered && current.Input != null &&
+                method is "desktop.host.renew" or "desktop.host.input" or "desktop.host.releaseInput")
             {
-                if (method=="desktop.host.renew")
+                // A refused input or expired lease ends control for this request only.
+                // Ignore late renewals and queued inputs until a new request is approved.
+                if (current.ViewOnly) return new { viewOnly=true };
+                try
                 {
-                    if (current.Lease!=null) current.Input.Renew(current.Scope);
-                    else
+                    if (method=="desktop.host.renew")
                     {
-                        current.Input.Allowed=true;
-                        var lease=JsonSerializer.SerializeToElement(current.Input.Acquire(current.Scope));
-                        current.Lease=lease.GetProperty("leaseId").GetString();
+                        if (current.Lease!=null) current.Input.Renew(current.Scope);
+                        else
+                        {
+                            current.Input.Allowed=true;
+                            var lease=JsonSerializer.SerializeToElement(current.Input.Acquire(current.Scope));
+                            current.Lease=lease.GetProperty("leaseId").GetString();
+                        }
+                        return new { acquired=true };
                     }
-                    return new { acquired=true };
+                    if (method=="desktop.host.input" && current.Lease!=null)
+                    {
+                        var packet = p.GetProperty("input");
+                        return current.Input.Input(current.Scope with {
+                            Sequence=packet.GetProperty("sequence").GetInt64(), Type=packet.GetProperty("type").GetString(),
+                            Button=packet.TryGetProperty("button",out var button)?button.GetString():null,
+                            U=packet.TryGetProperty("u",out var u)?u.GetDouble():null,
+                            V=packet.TryGetProperty("v",out var v)?v.GetDouble():null,
+                            Key=packet.TryGetProperty("key",out var key)?key.GetInt32():null
+                        });
+                    }
                 }
-                if (method=="desktop.host.input" && current.Lease!=null)
-                {
-                    var packet = p.GetProperty("input");
-                    return current.Input.Input(current.Scope with {
-                        Sequence=packet.GetProperty("sequence").GetInt64(), Type=packet.GetProperty("type").GetString(),
-                        Button=packet.TryGetProperty("button",out var button)?button.GetString():null,
-                        U=packet.TryGetProperty("u",out var u)?u.GetDouble():null,
-                        V=packet.TryGetProperty("v",out var v)?v.GetDouble():null,
-                        Key=packet.TryGetProperty("key",out var key)?key.GetInt32():null
-                    });
-                }
+                catch (ControlFailure) { /* Release held input below. Never retry a rejected event. */ }
+                current.ReleaseInput();
+                current.ViewOnly=true;
+                current.Stop.Content="View only · Stop sharing";
+                return new { viewOnly=true };
             }
             throw new InvalidOperationException("The requested action is not approved.");
         }

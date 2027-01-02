@@ -155,9 +155,9 @@ test('automatic reconnect keeps polling while an older approval is still pending
   assert.equal(calls.at(-1).action,'disable');
 });
 
-test('viewer cancellation during answer closes only its peer and keeps other device trust',async t=>{
-  let stopped=0, closed=0;
-  const track={stop:()=>stopped++};
+function screenPeers(t){
+  const counts={stopped:0,closed:0};
+  const track={stop:()=>counts.stopped++};
   const stream={getTracks:()=>[track],getVideoTracks:()=>[track]};
   const canvas={getContext:()=>({drawImage(){}}),captureStream:()=>stream};
   class Peer {
@@ -166,7 +166,7 @@ test('viewer cancellation during answer closes only its peer and keeps other dev
     addTrack(){}
     async createAnswer(){return {sdp:'v=0\r\na=candidate:fixture'};}
     async setLocalDescription(description){this.localDescription=description;}
-    close(){closed++;}
+    close(){counts.closed++;}
   }
   const mock={RTCPeerConnection:Peer,Image:class {async decode(){}},document:{createElement:()=>canvas}};
   for(const [key,value] of Object.entries(mock)){
@@ -174,6 +174,11 @@ test('viewer cancellation during answer closes only its peer and keeps other dev
     t.after(()=>original?Object.defineProperty(globalThis,key,original):delete globalThis[key]);
     globalThis[key]=value;
   }
+  return counts;
+}
+
+test('viewer cancellation during answer closes only its peer and keeps other device trust',async t=>{
+  const counts=screenPeers(t);
   let signal={...first,sdp:'v=0'};
   const {host,status,calls}=fixture(t,{
     status:()=>({signal,count:1}),
@@ -186,8 +191,7 @@ test('viewer cancellation during answer closes only its peer and keeps other dev
   assert.equal(status.enabled,true);
   assert.equal(status.request,null);
   assert.equal(status.count,1);
-  assert.equal(stopped,1);
-  assert.equal(closed,1);
+  assert.deepEqual(counts,{stopped:1,closed:1});
   assert.equal(host.stream,null);
   assert.ok(host.timer);
   assert.equal(calls.at(-1).action,'answer');
@@ -196,4 +200,168 @@ test('viewer cancellation during answer closes only its peer and keeps other dev
   assert.equal(status.request,second);
   assert.equal(status.stage,'waiting');
   assert.equal(calls.at(-1).action,'status');
+});
+
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const packet=sequence=>({data:JSON.stringify({type:'keyDown',key:65,sequence})});
+
+async function screen(t,handlers={},mode='control'){
+  screenPeers(t);
+  const signal={...second,mode,sdp:'v=0'};
+  const session=fixture(t,{
+    status:()=>({signal,count:1}),
+    approve:()=>({approved:true}),
+    frame:()=>({jpeg:'',width:16,height:16}),
+    answer:()=>({accepted:true,count:1}),
+    renew:()=>({acquired:true}),
+    input:({input})=>({accepted:true,sequence:input.sequence}),
+    ...handlers
+  });
+  const {host}=session;
+  await host.enable();
+  await host.approve(false);
+  const pc=host.pc;
+  const sent=[];
+  function open(props={}){
+    const channel={readyState:'open',protocol:'station-ready-v1',ordered:true,label:'station-input-v1',
+      close(){this.readyState='closed';},send(data){sent.push(JSON.parse(data).type);},...props};
+    pc.ondatachannel({channel});
+    return channel;
+  }
+  return {...session,pc,sent,open};
+}
+
+test('control readiness waits for the native lease, and never replays an early packet',async t=>{
+  const lease=Promise.withResolvers();
+  const {open,sent,calls}=await screen(t,{renew:()=>lease.promise});
+  const dc=open();
+  dc.onmessage(packet(1));
+  assert.deepEqual(sent,[]);
+  lease.resolve({acquired:true});
+  await tick();
+  assert.deepEqual(sent,['ready']);
+  dc.onmessage(packet(2));
+  await tick();
+  assert.deepEqual(calls.filter(c=>c.action==='input').map(c=>c.input.sequence),[2]);
+  assert.deepEqual(sent,['ready']);
+});
+
+test('only a single reliable ordered control channel can acquire input, including legacy clients',async t=>{
+  const {open,calls,sent}=await screen(t);
+  for(const invalid of [{ordered:false},{maxPacketLifeTime:0},{maxRetransmits:0},{protocol:'unknown'},{label:'station-terminal-v1'}])
+    assert.equal(open(invalid).readyState,'closed');
+  assert.equal(calls.filter(c=>c.action==='renew').length,0);
+  const legacy=open({protocol:''});
+  await tick();
+  assert.equal(open().readyState,'closed');
+  legacy.onmessage(packet(1));
+  await tick();
+  assert.deepEqual(sent,[]);
+  assert.equal(calls.filter(c=>c.action==='renew').length,1);
+  assert.equal(calls.filter(c=>c.action==='input').length,1);
+});
+
+test('view-only requests cannot open an input channel',async t=>{
+  const {open,calls}=await screen(t,{},'view');
+  assert.equal(open().readyState,'closed');
+  assert.ok(!calls.some(c=>c.action==='renew'));
+});
+
+for(const action of ['renew','input']){
+  test('native '+action+' rejection demotes to view without losing video or trust',async t=>{
+    const {host,status,calls,sent,open,pc}=await screen(t,{[action]:()=>({viewOnly:true})});
+    const dc=open();
+    await tick();
+    dc.onmessage(packet(1));
+    await tick();
+    dc.onmessage(packet(2));
+    assert.deepEqual(sent,action==='renew'?['viewOnly']:['ready','viewOnly']);
+    await dc.onopen();
+    assert.equal(status.viewOnly,true);
+    assert.equal(status.enabled,true);
+    assert.equal(status.count,1);
+    assert.equal(host.pc,pc);
+    assert.equal(sent.at(-1),'viewOnly');
+    assert.equal(calls.filter(c=>c.action==='input').length,action==='renew'?0:1);
+    assert.equal(calls.filter(c=>c.action==='renew').length,1);
+    assert.ok(!calls.some(c=>['disable','stop','releaseInput'].includes(c.action)));
+    await host.end();
+    assert.equal(status.viewOnly,false);
+  });
+}
+
+test('a malformed packet releases held input once and leaves the screen visible',async t=>{
+  const {calls,host,open,pc,sent}=await screen(t);
+  const dc=open();
+  await tick();
+  dc.onmessage(packet(1));
+  dc.onmessage(packet(1));
+  dc.onmessage(packet(2));
+  dc.onerror();
+  dc.onclose();
+  await tick();
+  assert.equal(host.pc,pc);
+  assert.deepEqual(sent,['ready','viewOnly']);
+  assert.equal(calls.filter(c=>c.action==='input').length,1);
+  assert.equal(calls.filter(c=>c.action==='releaseInput').length,1);
+});
+
+test('a late lease cannot re-enable input across a transient disconnect',async t=>{
+  const lease=Promise.withResolvers();
+  const {calls,host,open,pc,sent,status}=await screen(t,{renew:()=>lease.promise});
+  const dc=open();
+  pc.connectionState='disconnected';
+  pc.onconnectionstatechange();
+  assert.ok(host.disconnectTimer);
+  lease.resolve({acquired:true});
+  await tick();
+  pc.connectionState='connected';
+  pc.onconnectionstatechange();
+  dc.onmessage(packet(1));
+  assert.equal(host.pc,pc);
+  assert.equal(host.disconnectTimer,null);
+  assert.deepEqual(sent,['viewOnly','viewOnly']);
+  assert.equal(calls.filter(c=>c.action==='releaseInput').length,1);
+  assert.ok(!calls.some(c=>c.action==='input'));
+  pc.connectionState='failed';
+  await pc.onconnectionstatechange();
+  assert.equal(host.pc,null);
+  assert.equal(status.enabled,true);
+  assert.equal(status.count,1);
+  assert.equal(calls.at(-1).action,'stop');
+});
+
+test('a disconnect near the initial connection deadline gets the same eight seconds to recover',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {host,pc,calls,status}=await screen(t,{},'view');
+  t.mock.timers.tick(29000);
+  pc.connectionState='connected';
+  pc.onconnectionstatechange();
+  pc.connectionState='disconnected';
+  pc.onconnectionstatechange();
+  t.mock.timers.tick(7999);
+  assert.equal(host.pc,pc);
+  t.mock.timers.tick(1);
+  await tick();
+  assert.equal(host.pc,null);
+  assert.equal(calls.at(-1).action,'stop');
+  assert.equal(status.enabled,true);
+});
+
+test('desktop review opens a single local decision and sends nothing while awaiting it',async t=>{
+  const approval=Promise.withResolvers();
+  const {host,status,calls}=fixture(t,{
+    status:()=>({signal:second,review:true,trusted:false}),
+    approve:()=>approval.promise
+  });
+  await host.enable();
+  await host.poll();
+  assert.equal(status.stage,'confirming');
+  assert.deepEqual(calls.map(c=>c.action),['enable','status','approve','status']);
+  assert.equal(calls[2].remember,false);
+  approval.resolve({approved:false});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(status.request,null);
+  assert.equal(status.enabled,true);
+  assert.equal(calls.length,4);
 });

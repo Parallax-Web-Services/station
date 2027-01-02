@@ -12,6 +12,28 @@ namespace Parallax.Station;
 
 internal static class WebShellChecks
 {
+    // Pure checks. These never capture a display or send real Windows input.
+    private static void CheckDesktopControl()
+    {
+        var click=new DesktopViewHost.DesktopControl.InputFocus(1,2,1000);
+        if (!click.Matches(1,1000) || !click.Matches(2,1100) || !click.Matches(2,2000) ||
+            click.Matches(1,2000) || click.Matches(0,2000) ||
+            new DesktopViewHost.DesktopControl.InputFocus(1,2,1000).Matches(3,1100) ||
+            new DesktopViewHost.DesktopControl.InputFocus(1,2,1000).Matches(2,1501) ||
+            new DesktopViewHost.DesktopControl.InputFocus(1,0,1000).Matches(2,1100))
+            throw new InvalidOperationException("Held input did not stay on the intended window.");
+
+        static ServiceNetworkException Network(HttpRequestError error) =>
+            new("station.invalid",new HttpRequestException(error,"Synthetic network error"));
+        if (!StationWebHost.TransientHeartbeat(Network(HttpRequestError.ConnectionError)) ||
+            !StationWebHost.TransientHeartbeat(new ServiceRequestException(503,"Unavailable")) ||
+            StationWebHost.TransientHeartbeat(Network(HttpRequestError.SecureConnectionError)) ||
+            StationWebHost.TransientHeartbeat(new ServiceAccessException("Access expired",401)) ||
+            StationWebHost.TransientHeartbeat(new ServiceRequestException(409,"Replaced")) ||
+            StationWebHost.TransientHeartbeat(new InvalidOperationException("Unexpected response")))
+            throw new InvalidOperationException("Station could not distinguish a transient heartbeat failure.");
+    }
+
     public static async Task Run(MainWindow window,string output)
     {
         var host = window.WebHost!;
@@ -256,6 +278,7 @@ internal static class WebShellChecks
             await Click("[role=dialog] button","Cancel");
         }
         StationSharingConsentChecks.Run();
+        CheckDesktopControl();
         await AgentMonitorChecks.Run();
         AndroidRemoteChecks.Run();
         await Click(".sidebar-tools button","Remote desktop");

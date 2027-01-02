@@ -92,5 +92,45 @@ internal static class StationSharingConsentChecks
         access.End(revoke:true);
         Reject(() => access.ConsumeTerminalInput(next,2,"x"));
         Require(access.Observe(terminal with { Id="new" }) && !access.Trusted);
+
+        // A fresh consent object represents a later run of Station. Keep this
+        // vault in memory so the smoke test cannot touch real saved access.
+        string? saved=null;
+        var computer=Guid.NewGuid().ToString("D");
+        StationDesktopTrust Vault(string? pc=null) => new(pc??computer,()=>saved,value=>saved=value);
+        StationSharingConsent Restart() => new(Vault());
+        var phone=first with { Viewer=new string('a',64) };
+        var tablet=phone with { Id="tablet", Viewer=new string('b',64) };
+        var askControl=phone with { Id="upgrade", Control=true };
+        access=Restart();
+        Require(access.Observe(phone) && access.Approve(phone,true,true) && saved==null);
+        Require(access.RejectAnswer(phone) && saved==null);
+        phone=phone with { Id="retry" };
+        Require(access.Observe(browser) && access.Approve(browser,true,true));
+        Require(access.AcceptAnswer(browser) && saved==null);
+        Require(access.Observe(phone) && access.Approve(phone,true,true));
+        Require(access.AcceptAnswer(phone) && Vault().Count()==1);
+        access.End();
+        access=Restart();
+        Require(access.Observe(phone) && access.Trusted && access.Approve(phone,false,false));
+        Require(access.Observe(tablet) && !access.Trusted && !access.Approve(tablet,false,true));
+        Require(access.Observe(askControl) && !access.Trusted && !access.Approve(askControl,false,true));
+        Require(access.Approve(askControl,true,false) && access.AcceptAnswer(askControl));
+        access=Restart();
+        Require(access.Observe(askControl) && !access.Trusted);
+        Require(access.Approve(askControl,true,true) && access.AcceptAnswer(askControl));
+        access=Restart();
+        Require(access.Observe(askControl) && access.Trusted && access.Approve(askControl,false,false));
+        Require(access.Observe(phone) && access.Trusted);
+        Require(access.Observe(browser) && !access.Trusted);
+        Reject(()=>access.Observe(phone with { Terminal=true }));
+        Require(new StationSharingConsent(Vault(Guid.NewGuid().ToString("D"))).Count==0);
+        Require(access.Observe(tablet) && access.Approve(tablet,true,true));
+        Restart().End(revoke:true);
+        Reject(()=>access.AcceptAnswer(tablet));
+        Require(saved==null && !access.Answered && Restart().Count==0);
+        Reject(()=>Vault().Remember(new(),phone.Viewer!,"terminal"));
+        Reject(()=>Vault().Remember(new(),"phone","view"));
+        Require(saved==null);
     }
 }

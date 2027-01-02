@@ -102,7 +102,7 @@ In **Terminal**, select the running WSL, PowerShell or Command Prompt session an
 
 ## Remote desktop
 
-Open **Remote desktop** to view a linked computer or enable primary screen sharing on Windows. Shuttle and the computers page can request viewing or control. Windows requires approval. You can grant a signed-in device permission to reconnect during the current sharing period. Google Remote Desktop and one-time support remain under **Other connections**. See [setup and disconnect instructions](docs/REMOTE-DESKTOP.md).
+Open **Remote desktop** to view a linked computer or enable primary screen sharing on Windows. Shuttle and the computers page can request viewing or control. Approve once or choose **Trust for viewing** or **Trust for control** to remember a signed-in device on this PC. Trusted devices can reconnect whenever you enable sharing. **Revoke trust** is available even while sharing is off. Google Remote Desktop and one-time support remain under **Other connections**. See [setup and disconnect instructions](docs/REMOTE-DESKTOP.md).
 
 Open **Shuttles** in the sidebar or type `/shuttles` to review Android and iOS sign-ins for your Parallax account. **Find phone** is a separate, manual action for locally authorized Android phones. See [Shuttles in Station](docs/REMOTE-DESKTOP.md#shuttles-in-station).
 

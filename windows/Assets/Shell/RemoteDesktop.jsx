@@ -48,7 +48,7 @@ export default function RemoteDesktop({ visible, workspace, viewComputers, openS
         </div>
         <button className="station-button" disabled={!!busy} onClick={viewComputers}>View computers</button>
       </section>
-      <ShareComputer workspace={workspace} />
+      <ShareComputer workspace={workspace} visible={visible} />
     </div>
     <h2 className="remote-options">Other connections</h2>
     {client && client !== 'external' && <div className="remote-browser">

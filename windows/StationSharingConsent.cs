@@ -8,7 +8,15 @@ internal sealed class StationSharingConsent
     {
         internal string Mode => Terminal ? "terminal" : Control ? "control" : "view";
     }
-    private readonly Dictionary<string,string> trusted = new();
+    private readonly StationDesktopTrust? desktop;
+    private readonly Dictionary<string,string> trusted;
+    internal StationSharingConsent(StationDesktopTrust? desktop = null)
+    {
+        this.desktop = desktop;
+        trusted = desktop?.Load() ?? new();
+    }
+
+    internal void CheckSavedAccess() => desktop?.CheckCurrent();
     private long lastInput;
     private string? ended;
     private bool remember;
@@ -22,7 +30,7 @@ internal sealed class StationSharingConsent
 
     internal bool Observe(Request request)
     {
-        if (request.Terminal && (request.Viewer == null || request.Control))
+        if (request.Terminal && (desktop != null || request.Viewer == null || request.Control))
             throw new InvalidOperationException("Terminal access requires a signed-in device and a terminal-only request.");
         if (request.Id == ended) return false;
         if (Active?.Id == request.Id)
@@ -38,6 +46,7 @@ internal sealed class StationSharingConsent
     internal bool Approve(Request request, bool confirmed, bool rememberDevice)
     {
         if (!ReferenceEquals(Active,request) || Approved || (!confirmed && !Trusted)) return false;
+        CheckSavedAccess();
         Approved = true;
         remember = confirmed && rememberDevice && request.Viewer != null;
         return true;
@@ -46,8 +55,13 @@ internal sealed class StationSharingConsent
     internal bool AcceptAnswer(Request request)
     {
         if (!ReferenceEquals(Active,request) || !Approved || Answered) return false;
+        CheckSavedAccess();
+        if (remember && request.Viewer is string viewer)
+        {
+            desktop?.Remember(trusted,viewer,request.Mode);
+            trusted[viewer] = request.Mode;
+        }
         Answered = true;
-        if (remember && request.Viewer is string viewer) trusted[viewer] = request.Mode;
         return true;
     }
 
@@ -76,5 +90,6 @@ internal sealed class StationSharingConsent
         lastInput = 0;
         Approved = Answered = remember = false;
         Generation++;
+        if (revoke) desktop?.Forget();
     }
 }

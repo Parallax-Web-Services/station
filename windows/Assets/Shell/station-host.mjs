@@ -43,7 +43,7 @@ export class Sharing {
     this.polling=true;
     const revision=this.revision;
     try {
-      const {signal, trusted, count, stale}=await this.invoke('status');
+      const {signal, trusted, review, count, stale}=await this.invoke('status');
       if(this.closed || stale || this.revision!==revision)return;
       if(Number.isInteger(count))this.update({count});
       if (this.request && this.request.id!==signal?.id) this.clear();
@@ -53,16 +53,18 @@ export class Sharing {
         this.request=signal;
         this.update({request:signal,stage:'waiting'});
         // Approval, ICE gathering and setup can outlast a heartbeat interval.
-        if(trusted)void this.approve(false);
+        // The desktop host can request its native consent dialog immediately.
+        // It still waits for the local decision before sending any frames.
+        if(trusted || (!this.source && review===true))void this.approve(false,trusted);
       }
     } catch(e) { if(this.revision===revision)this.disable(e.message); }
     finally {this.polling=false;this.schedule();}
   }
-  async approve(remember) {
+  async approve(remember, trusted=false) {
     const request=this.request;
     if(this.closed || !request || this.approving || this.pc) return;
     this.approving=request;
-    this.update({stage:'confirming'});
+    this.update({stage:trusted?'connecting':'confirming'});
     try {
       const {approved}=await this.invoke('approve',{remember});
       if(this.closed || this.request!==request) return;
@@ -72,13 +74,28 @@ export class Sharing {
       if(this.closed || this.request!==request) return;
       const pc=this.pc=new RTCPeerConnection(config);
       const active=()=>!this.closed && pc===this.pc;
-      const failed=()=>{if(active())this.disable('Connection interrupted. Sharing stopped.');};
+      const failed=()=>{
+        if(!active())return;
+        if(this.source)this.disable('Connection interrupted. Sharing stopped.');
+        else void this.end();
+      };
+      let answered=false, channel=null, onReady, startVideo, downgrade, resume;
       pc.onconnectionstatechange=()=>{
         if(!active())return;
-        if(['disconnected','closed','failed'].includes(pc.connectionState)) this.end();
-        else if(pc.connectionState==='connected') this.update({stage:'connected'});
+        if(['closed','failed'].includes(pc.connectionState)) return this.end();
+        if(pc.connectionState==='disconnected') {
+          if(this.source)return this.end();
+          // A network handoff can recover the video. Never keep input held or
+          // resume control automatically across an interruption.
+          downgrade?.();
+          this.disconnectTimer??=setTimeout(()=>{if(active())this.end();},8000);
+        } else if(pc.connectionState==='connected') {
+          clearTimeout(this.connectTimer);this.connectTimer=null;
+          if(this.disconnectTimer)resume?.();
+          clearTimeout(this.disconnectTimer);this.disconnectTimer=null;
+          this.update({stage:'connected'});
+        }
       };
-      let answered=false, channel=null, onReady, startVideo;
       if (this.source) {
         onReady=()=>{
           if(!active() || !answered || this.stopPipe || channel?.readyState!=='open')return;
@@ -111,25 +128,50 @@ export class Sharing {
           ctx.drawImage(image,0,0);
           this.frame=setTimeout(()=>draw().catch(failed),130);
         };
-        let ready=false, renewing=false, sequence=0, inFlight=0;
+        let ready=false, renewing=false, viewOnly=false, sequence=0, inFlight=0;
+        const notify=type=>{
+          if(channel?.protocol!=='station-ready-v1' || channel.readyState!=='open')return;
+          channel.send(JSON.stringify({type}));
+        };
+        resume=()=>{
+          if(active() && viewOnly) {
+            try {notify('viewOnly');} catch {channel?.close();}
+          }
+        };
+        downgrade=(released=false)=>{
+          if(!active() || request.mode!=='control' || viewOnly)return;
+          viewOnly=true;
+          ready=false;
+          clearTimeout(this.lease);
+          // A rejected native event has already released every held key and
+          // button. Channel and parser failures must revoke the lease too.
+          if(answered && !released)this.invoke('releaseInput').catch(failed);
+          this.update({viewOnly:true});
+          resume();
+        };
         onReady=async()=>{
           if(!active() || !answered || channel?.readyState!=='open' || renewing) return;
+          if(viewOnly)return resume();
           renewing=true;
           try {
-            await this.invoke('renew');
-            ready=active();
-            if(ready)this.lease=setTimeout(onReady,1200);
-          } catch {failed();}
+            const result=await this.invoke('renew');
+            if(!active() || viewOnly)return;
+            if(!result.acquired)return downgrade(result.viewOnly===true);
+            if(!ready)notify('ready');
+            ready=true;
+            this.lease=setTimeout(onReady,1200);
+          } catch {downgrade();}
           finally{renewing=false;}
         };
         pc.ondatachannel=event=>{
           const dc=event.channel;
-          if(!active() || request.mode!=='control' || channel || dc.label!=='station-input-v1' || !dc.ordered) {
+          if(!active() || request.mode!=='control' || channel || dc.label!=='station-input-v1' || !dc.ordered ||
+              dc.maxRetransmits!=null || dc.maxPacketLifeTime!=null || (dc.protocol && dc.protocol!=='station-ready-v1')) {
             dc.close(); return;
           }
           channel=dc;
           dc.onopen=onReady;
-          dc.onclose=()=>{if(active())this.end();};
+          dc.onclose=dc.onerror=()=>downgrade();
           dc.onmessage=({data})=>{
             if(!active() || !ready)return;
             try {
@@ -137,8 +179,10 @@ export class Sharing {
               const input=readInput(data,sequence);
               sequence=input.sequence;
               inFlight++;
-              this.invoke('input',{input}).catch(failed).finally(()=>inFlight--);
-            } catch {failed();}
+              this.invoke('input',{input}).then(result=>{
+                if(!result.accepted || result.sequence!==input.sequence)downgrade(result.viewOnly===true);
+              }).catch(()=>downgrade()).finally(()=>inFlight--);
+            } catch {downgrade();}
           };
           if(dc.readyState==='open')onReady();
         };
@@ -165,8 +209,14 @@ export class Sharing {
       if(Number.isInteger(result.count))this.update({count:result.count});
       answered=true;
       await onReady();
-      if(active())this.connectTimer=setTimeout(()=>{if(active() && pc.connectionState!=='connected')this.end();},30000);
-    } catch(e) { if(this.request===request)this.disable(e.message); }
+      if(active() && pc.connectionState!=='connected')
+        this.connectTimer=setTimeout(()=>{if(active() && pc.connectionState!=='connected')this.end();},30000);
+    } catch(e) {
+      if(this.request===request) {
+        if(this.source || !this.pc)this.disable(e.message);
+        else await this.end();
+      }
+    }
     finally { if(this.approving===request)this.approving=null; }
   }
   clear() {
@@ -175,10 +225,12 @@ export class Sharing {
     const pc=this.pc;
     this.pc=this.request=this.approving=null;
     clearTimeout(this.frame);clearTimeout(this.lease);clearTimeout(this.connectTimer);
+    this.connectTimer=null;
+    clearTimeout(this.disconnectTimer);this.disconnectTimer=null;
     this.stopPipe?.(); this.stopPipe=null;
     this.stream?.getTracks().forEach(track=>track.stop());
     this.stream=null; pc?.close();
-    this.update({request:null,stage:''});
+    this.update({request:null,stage:'',viewOnly:false});
   }
   async end(revoke=false) {
     if(this.closed || (!revoke && !this.request))return;
