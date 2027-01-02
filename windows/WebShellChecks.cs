@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
 
 namespace Parallax.Station;
@@ -219,6 +220,19 @@ internal static class WebShellChecks
         await Wait("document.querySelector('[aria-label=\"Terminal shell profile\"]').value==='powershell'","WSL toggle did not remember the selected Windows PowerShell profile.");
         if ((await Rpc("terminal.list")).GetArrayLength()!=2) throw new InvalidOperationException("Switching between WSL and PowerShell duplicated sessions.");
         await Capture("shell-terminal-powershell");
+        await Script("document.querySelector('.new-terminal-tab').click()");
+        await Wait("document.querySelector('.station-tab.selected').innerText.trim()==='Terminal 2' && !!document.querySelector('.tab-pane.active .xterm')","Title bar did not create a separate terminal tab.");
+        var independent = (await Rpc("terminal.list")).EnumerateArray().Single(t => t.GetProperty("tabId").GetString()!=powerShellInfo.GetProperty("tabId").GetString());
+        string independentId = independent.GetProperty("id").GetString()!;
+        if (independent.GetProperty("shell").GetString()!="powershell" || independent.GetProperty("processId").GetInt32()==powerShellProcess)
+            throw new InvalidOperationException("New terminal tab did not start its own process in the current profile.");
+        await Input("Write-Output ('WEB_INDEPENDENT_' + (2+3))\r",independentId);
+        await Screen("WEB_INDEPENDENT_5",independentId);
+        await TitleBarChecks.Run(window,output);
+        await Script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',ctrlKey:true,bubbles:true,cancelable:true}))");
+        await Wait("!!document.querySelector('.tab-pane.active .home-page')","Ctrl+Tab failed to wrap to Home.");
+        await Script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}))");
+        await Wait("document.querySelector('.station-tab.selected').innerText.trim()==='Terminal 2'","Ctrl+Shift+Tab failed to wrap to the last tab.");
         if (contractFixture)
         {
             await Click(".primary-nav button","HomeCtrl K");
@@ -431,6 +445,14 @@ internal static class WebShellChecks
                 throw new InvalidOperationException($"Browser capture {image.PixelWidth}x{image.PixelHeight}; surface {region.Width}x{region.Height} DIP; DPI {density.DpiScaleX}x{density.DpiScaleY}; expected {Math.Round(region.Width*density.DpiScaleX)}x{Math.Round(region.Height*density.DpiScaleY)} physical pixels.");
         }
         await DpiChecks.Run(window,host,browserId,output);
+        if (host.HandleShortcut(Key.Tab,ModifierKeys.None,remote:true) || !host.HandleShortcut(Key.Tab,ModifierKeys.Control,remote:true))
+            throw new InvalidOperationException("Remote shortcut handler must pass through plain Tab and handle Ctrl+Tab.");
+        await Wait("!!document.querySelector('.tab-pane.active .home-page')","Native Ctrl+Tab did not leave the embedded browser.");
+        if (!host.HandleShortcut(Key.Tab,ModifierKeys.Control | ModifierKeys.Shift,remote:false))
+            throw new InvalidOperationException("Native Ctrl+Shift+Tab was ignored.");
+        await Wait("!!document.querySelector('.tab-pane.active .browser-region')","Native reverse cycling did not restore the browser.");
+        for(int i=0;i<100 && !host.IsPageVisible(browserId);i++)await Task.Delay(20);
+        if (!host.IsPageVisible(browserId)) throw new InvalidOperationException("Tab cycling lost the embedded page.");
         await Script("document.querySelector('.station-brand-launcher .parallax-launcher-trigger').click()");
         await Wait("!!document.querySelector('[role=dialog] .parallax-launcher-search input')","The app switcher did not open above an app surface.");
         for(int i=0;i<100 && host.IsPageVisible(browserId);i++)await Task.Delay(20);
@@ -497,7 +519,9 @@ internal static class WebShellChecks
             for (int i=0;i<100 && await child.Browser.ExecuteScriptAsync("window.station.readTerminal('" + first + "').includes('WEB_CWD_PRESERVED')") != "true";i++) await Task.Delay(100);
             if (await child.Browser.ExecuteScriptAsync("window.station.readTerminal('" + first + "').includes('WEB_CWD_PRESERVED')") != "true") throw new InvalidOperationException("Moving the terminal lost its screen.");
             var movedSessions = JsonSerializer.SerializeToElement(await child.Runtime.Call("terminal.list",JsonSerializer.SerializeToElement(new { })));
-            if (movedSessions[0].GetProperty("processId").GetInt32()!=process || (await Rpc("terminal.list")).GetArrayLength()!=0) throw new InvalidOperationException("Moving terminal restarted or duplicated its process.");
+            var left = await Rpc("terminal.list");
+            if (movedSessions.GetArrayLength()!=2 || movedSessions[0].GetProperty("processId").GetInt32()!=process || left.GetArrayLength()!=1 || left[0].GetProperty("id").GetString()!=independentId)
+                throw new InvalidOperationException("Moving a terminal tab changed a sibling tab or restarted a process.");
             if (movedSessions.EnumerateArray().Single(session => session.GetProperty("shell").GetString()=="powershell").GetProperty("processId").GetInt32()!=powerShellProcess) throw new InvalidOperationException("Moving the PowerShell terminal restarted its process.");
             for (int i=0;i<100 && await child.Browser.ExecuteScriptAsync("window.station.readTerminal('" + powerShellSession + "').includes('WEB_PS_STATE_42')") != "true";i++) await Task.Delay(100);
             if (await child.Browser.ExecuteScriptAsync("document.querySelector('[aria-label=\"Terminal shell profile\"]').value==='powershell' && window.station.readTerminal('" + powerShellSession + "').includes('WEB_PS_STATE_42')") != "true") throw new InvalidOperationException("PowerShell profile selection or screen did not survive moving its tab.");
@@ -513,6 +537,10 @@ internal static class WebShellChecks
             if(remaining.GetArrayLength()!=0) throw new InvalidOperationException("Middle-click did not close the terminal tab and its process.");
         }
         finally { detached.Close(); }
+        await Input("Write-Output ('WEB_RETAINED_' + (3+4))\r",independentId);
+        await Screen("WEB_RETAINED_7",independentId);
+        await Script("document.querySelector('[aria-label=\"Close Terminal 2\"]').click()");
+        if ((await Rpc("terminal.list")).GetArrayLength()!=0) throw new InvalidOperationException("Terminal tab did not release its own process.");
         try { using var stopped = Process.GetProcessById(process); if (!stopped.WaitForExit(5000)) throw new InvalidOperationException("Native terminal process survived closing its React tab."); } catch (ArgumentException) { }
         try { using var stopped = Process.GetProcessById(powerShellProcess); if (!stopped.WaitForExit(5000)) throw new InvalidOperationException("Native PowerShell process survived closing its React tab."); } catch (ArgumentException) { }
         var browserCore = host.PageCore(browserId);
@@ -586,7 +614,7 @@ internal static class WebShellChecks
         // Preserve the existing independent-process journal acceptance gate.
         var identity = new WorkspaceIdentity("https://station-contract.invalid",41,11,"Test organization A"); var store = new WorkspaceStore(Path.Combine(output,"context-contract"));
         store.State.SelectedWorkspace = identity.Key; var visit = store.Visit(new(identity,"slipstream","workstream",73),"Persistence test workstream"); visit.Pinned = true; visit.SeenEvent = 108; store.Save();
-        File.WriteAllText(Path.Combine(output,"acceptance.json"),JsonSerializer.Serialize(new { kind = "react-station-native-host", nativeWindows = true, webShell = true, runtime = Environment.Version.ToString(), checks = new { helmFrame = true, coreGrid = true, homeApps = true, integrationsPage = true, windowsWebLinks = true, isolatedWebProfiles = true, persistentTabs = true, nativePty = true, terminalSharingConsentAndBinding = true, wslDefault = true, wslToggleAndWindowsProfile = true, powerShellNativeProfile = true, powerShellProcessAndStateSurvivePopout = true, ubuntuProfileArtworkAndTheme = true, commandExecution = true, secretNoEcho = true, ctrlC = true, resize = true, independentSessions = true, workingDirectory = true, cleanup = true, nativeTelemetry = true, shuttlesPage = true, shuttleSignIns = contractFixture, remoteBridgeIsolation = true, popupSurfaces = true, terminalPopoutPreservesProcessAndScreen = true, middleClickClosesTab = true, browserPopoutPreservesPageAndIsolation = true, projectAndWorkstreamContract = contractFixture, expandProjectLoadsTasks = contractFixture, legacyProjectTaskRead = contractFixture, startupTlsRecovery = contractFixture, sharedSignInRequiresAdvertisedCapability = true, canceledAppInitializationRecovery = true, overlappingAppNavigationRecovery = true, appPixelsCompositedAboveShell = true, visibleTabScreenshot = true, hiddenTabCaptureRejected = true, sharedHeaderAppSwitcher = true, appSwitcherRestoresBrowser = true, browserSurfacesPixelAligned = true, perMonitorPixelDensity = true, noBrowserLinkStatusFooter = true, pageFaviconsOnTabs = true, infrastructureServiceGrouping = true, loginsOpenInDefaultBrowser = true, browserPreference = true, browserActivationAndPkce = true, slipstreamUsesExistingConnection = contractFixture, nexusOptIn = contractFixture, unravelAppEntry = true, noStandaloneFiles = true } },new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(output,"acceptance.json"),JsonSerializer.Serialize(new { kind = "react-station-native-host", nativeWindows = true, webShell = true, runtime = Environment.Version.ToString(), checks = new { integratedTitleBar = true, terminalLastRow = true, independentTerminalTabs = true, tabCycling = true, helmFrame = true, coreGrid = true, homeApps = true, integrationsPage = true, windowsWebLinks = true, isolatedWebProfiles = true, persistentTabs = true, nativePty = true, terminalSharingConsentAndBinding = true, wslDefault = true, wslToggleAndWindowsProfile = true, powerShellNativeProfile = true, powerShellProcessAndStateSurvivePopout = true, ubuntuProfileArtworkAndTheme = true, commandExecution = true, secretNoEcho = true, ctrlC = true, resize = true, independentSessions = true, workingDirectory = true, cleanup = true, nativeTelemetry = true, shuttlesPage = true, shuttleSignIns = contractFixture, remoteBridgeIsolation = true, popupSurfaces = true, terminalPopoutPreservesProcessAndScreen = true, middleClickClosesTab = true, browserPopoutPreservesPageAndIsolation = true, projectAndWorkstreamContract = contractFixture, expandProjectLoadsTasks = contractFixture, legacyProjectTaskRead = contractFixture, startupTlsRecovery = contractFixture, sharedSignInRequiresAdvertisedCapability = true, canceledAppInitializationRecovery = true, overlappingAppNavigationRecovery = true, appPixelsCompositedAboveShell = true, visibleTabScreenshot = true, hiddenTabCaptureRejected = true, sharedHeaderAppSwitcher = true, appSwitcherRestoresBrowser = true, browserSurfacesPixelAligned = true, perMonitorPixelDensity = true, noBrowserLinkStatusFooter = true, pageFaviconsOnTabs = true, infrastructureServiceGrouping = true, loginsOpenInDefaultBrowser = true, browserPreference = true, browserActivationAndPkce = true, slipstreamUsesExistingConnection = contractFixture, nexusOptIn = contractFixture, unravelAppEntry = true, noStandaloneFiles = true } },new JsonSerializerOptions { WriteIndented = true }));
         File.WriteAllText(Path.Combine(output,"terminal-powershell.json"),JsonSerializer.Serialize(new { profile = powerShellName, processId = powerShellProcess, sessionId = powerShellSession, nativeProcess = powerShellName == "PowerShell 7" ? "pwsh" : "powershell", history = "SaveNothing", processAndVariablePreservedAfterPopout = true, closedWithTab = true },new JsonSerializerOptions { WriteIndented = true }));
         string failure = Path.Combine(output,"failure.txt"); if (File.Exists(failure)) { Directory.CreateDirectory(Path.Combine(output,"history")); File.Move(failure,Path.Combine(output,"history","failure-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".txt"),true); }
     }

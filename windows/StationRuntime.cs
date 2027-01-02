@@ -41,11 +41,15 @@ public sealed class StationRuntime : IDisposable
         foreach (var item in memberships) sibling.memberships[item.Key] = item.Value;
         return sibling;
     }
-    internal void PauseTerminals(string workspace) { foreach (var t in terminals.Values.Where(t => t.Workspace == workspace)) t.Ready = false; }
-    internal void ResumeTerminals(string workspace) { foreach (var t in terminals.Values.Where(t => t.Workspace == workspace)) t.Ready = true; }
-    internal void MoveTerminalsTo(StationRuntime target,string workspace)
+    private IEnumerable<LocalTerminal> TabTerminals(string workspace, string tabId) =>
+        terminals.Values.Where(t => t.Workspace == workspace && t.TabId == tabId);
+    internal void SetTabReady(string workspace, string tabId, bool ready)
     {
-        foreach (var t in terminals.Values.Where(t => t.Workspace == workspace).ToArray())
+        foreach (var t in TabTerminals(workspace, tabId)) t.Ready = ready;
+    }
+    internal void MoveTerminalsTo(StationRuntime target, string workspace, string tabId)
+    {
+        foreach (var t in TabTerminals(workspace, tabId).ToArray())
         { terminals.Remove(t.Id); t.Ready = false; t.InFlight = false; target.terminals.Add(t.Id,t); }
     }
     internal Task<JsonElement> ComputerSignal(string path, object body)
@@ -284,10 +288,13 @@ public sealed class StationRuntime : IDisposable
             case "terminal.create":
             {
                 string id = Guid.NewGuid().ToString("N"); string shell = TerminalProfile.Validate(p.TryGetProperty("shell",out var requested) ? requested.GetString() ?? "wsl" : "wsl");
-                var local = new LocalTerminal(id,ContextKey,shell);
+                string tabId = Text(p,"tabId");
+                if (Text(p,"workspace") != ContextKey || string.IsNullOrEmpty(tabId))
+                    throw new InvalidOperationException("The terminal workspace or tab changed.");
+                var local = new LocalTerminal(id,ContextKey,tabId,shell);
                 if (p.TryGetProperty("agent",out var agent))
                 {
-                    if (isolated || shell != "wsl" || Text(p,"workspace") != ContextKey)
+                    if (isolated || shell != "wsl")
                         throw new InvalidOperationException("Select a session in the active workspace.");
                     local.Agent = LocalAgent.Parse(agent);
                 }
@@ -302,6 +309,11 @@ public sealed class StationRuntime : IDisposable
                 var restarting = Terminal(p); restarting.Session?.Dispose(); StartTerminal(restarting); return TerminalInfo(restarting);
             case "terminal.close":
                 var closing = Terminal(p); terminals.Remove(closing.Id); closing.Dispose(); return new { closed = true };
+            case "terminal.closeTab":
+                if (Text(p,"workspace") != ContextKey) throw new InvalidOperationException("The terminal workspace changed.");
+                foreach (var t in TabTerminals(ContextKey,Text(p,"tabId")).ToArray())
+                { terminals.Remove(t.Id); t.Dispose(); }
+                return new { closed = true };
             case "terminal.list": return terminals.Values.Where(t => t.Workspace == ContextKey).Select(TerminalInfo).ToArray();
             default: throw new InvalidOperationException("Unsupported Station action.");
         }
@@ -384,13 +396,13 @@ public sealed class StationRuntime : IDisposable
     }
     // An ID survives a shell restart. An approval must stay with the original
     // process, even if a different shell replaces it in the same tab.
-    internal sealed record TerminalBinding(string Id, string Workspace, int Generation, PtySession Session);
+    internal sealed record TerminalBinding(string Id, string Workspace, string TabId, int Generation, PtySession Session);
 
     internal TerminalBinding BindTerminal(string id)
     {
         if (terminals.TryGetValue(id,out var terminal) && terminal.Session is PtySession session)
         {
-            var binding = new TerminalBinding(id, terminal.Workspace, terminal.Generation, session);
+            var binding = new TerminalBinding(id, terminal.Workspace, terminal.TabId, terminal.Generation, session);
             if (IsCurrentTerminal(binding)) return binding;
         }
         throw new InvalidOperationException("Choose an open terminal in your current workspace.");
@@ -398,7 +410,7 @@ public sealed class StationRuntime : IDisposable
 
     internal bool IsCurrentTerminal(TerminalBinding binding) =>
         !disposed && binding.Workspace == ContextKey && terminals.TryGetValue(binding.Id,out var terminal) &&
-        terminal.Workspace == binding.Workspace && !terminal.Disposed && terminal.Ready &&
+        terminal.Workspace == binding.Workspace && terminal.TabId == binding.TabId && !terminal.Disposed && terminal.Ready &&
         terminal.Generation == binding.Generation && ReferenceEquals(terminal.Session,binding.Session) &&
         terminal.ExitCode == null && binding.Session.Running;
 
@@ -406,17 +418,17 @@ public sealed class StationRuntime : IDisposable
     {
         if (!terminals.TryGetValue(Text(p,"id"),out var terminal) || terminal.Workspace != ContextKey) throw new InvalidOperationException("Terminal belongs to another organization or is closed."); return terminal;
     }
-    private static object TerminalInfo(LocalTerminal t) => new { id = t.Id, workspace = t.Workspace, shell = t.Shell, displayName = t.Session?.DisplayName, processId = t.Session?.ProcessId, scope = "local", machine = Environment.MachineName, exitCode = t.ExitCode };
+    private static object TerminalInfo(LocalTerminal t) => new { id = t.Id, workspace = t.Workspace, tabId = t.TabId, shell = t.Shell, displayName = t.Session?.DisplayName, processId = t.Session?.ProcessId, scope = "local", machine = Environment.MachineName, exitCode = t.ExitCode };
     private static int Columns(JsonElement p) => p.TryGetProperty("columns",out var value) ? Math.Clamp(value.GetInt32(),2,500) : 120;
     private static int Rows(JsonElement p) => p.TryGetProperty("rows",out var value) ? Math.Clamp(value.GetInt32(),2,200) : 32;
     private static long Id(JsonElement p) => p.GetProperty("id").GetInt64() is long id && id > 0 ? id : throw new ArgumentException("Invalid resource ID.");
     private static long? OptionalId(JsonElement p,string key) => p.TryGetProperty(key,out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : null;
     private static string Text(JsonElement p,string key) => p.TryGetProperty(key,out var value) && value.ValueKind != JsonValueKind.Null ? value.ToString() : "";
     public void Dispose() { if (disposed) return; disposed = true; NavigationChanged -= OnNavigationChanged; terminalTimer.Stop(); foreach (var terminal in terminals.Values) terminal.Dispose(); terminals.Clear(); client?.Dispose(); }
-    private sealed class LocalTerminal(string id,string workspace,string shell) : IDisposable
+    private sealed class LocalTerminal(string id,string workspace,string tabId,string shell) : IDisposable
     {
         public LocalAgent? Agent;
-        public string Id = id, Workspace = workspace, Shell = shell; public bool Ready, InFlight; public volatile bool Disposed;
+        public string Id = id, Workspace = workspace, TabId = tabId, Shell = shell; public bool Ready, InFlight; public volatile bool Disposed;
         public int Generation, Queued; public int? ExitCode; public PtySession? Session; public ConcurrentQueue<string> Output = new();
         public void Dispose() { Disposed = true; Generation++; Session?.Dispose(); }
     }
