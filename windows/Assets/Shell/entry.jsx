@@ -9,6 +9,7 @@ import brands from '../Brands/catalog.json';
 import ecosystem from '@parallax/core/catalog';
 import { resolveProduct } from './app-identity.mjs';
 import RemoteDesktop, { RemoteDesktopIcon } from './RemoteDesktop';
+import LocalSessions from './LocalSessions';
 import ForwardTerminal from './ForwardTerminal';
 import Shuttles from './Shuttles';
 import BrowserControls from './BrowserControls';
@@ -505,10 +506,10 @@ function Terminals({ active, context, run }) {
   const creating = useRef(false);
   const windowsProfile = useRef(shell === 'wsl' ? 'cmd' : shell);
   terminalSelections.set(context,selected);
-  const add = async (profile = shell) => {
+  const add = async (profile = shell, agent) => {
     if (!active || creating.current) return; creating.current = true;
     await run(async () => {
-      const session = await call('terminal.create', { shell: profile });
+      const session = await call('terminal.create', { shell: profile, workspace: context, agent });
       setSessions(previous => [...previous, session]); setSelected(session.id); setShell(session.shell);
     });
     creating.current = false;
@@ -544,6 +545,7 @@ function Terminals({ active, context, run }) {
         <button aria-label={`Close terminal ${index + 1}`} onClick={() => close(session)}><XMarkIcon /></button>
       </div>)}</div>
       <div className="terminal-profile-controls">
+        <LocalSessions active={active} workspace={context} open={agent => add('wsl', agent)} />
         <Button quiet icon={PlusIcon} disabled={!active} onClick={() => add()} title="New terminal (Ctrl+Shift+T)">New terminal</Button>
         <select aria-label="Terminal shell profile" value={shell} onChange={event => chooseShell(event.target.value)}><option value="wsl">Ubuntu (WSL)</option><option value="powershell">PowerShell</option><option value="cmd">Command Prompt</option></select>
         <div className="wsl-profile-toggle"><span>WSL</span><button type="button" role="switch" aria-label="Use WSL" aria-checked={shell === 'wsl'} title="Switch between WSL and Windows sessions without restarting them" onClick={() => chooseShell(shell === 'wsl' ? windowsProfile.current : 'wsl')}><span /></button></div>

@@ -269,10 +269,28 @@ public sealed class StationRuntime : IDisposable
             }
             case "machine":
                 var sample = telemetry.Sample(); return new { name = Environment.MachineName, operatingSystem = Environment.OSVersion.ToString(), processors = Environment.ProcessorCount, sample.CpuPercent, sample.TotalMemory, sample.AvailableMemory, scope = "local" };
+            case "local.mcp":
+                if (Text(p,"workspace") != ContextKey) throw new InvalidOperationException("Your workspace changed.");
+                return new { text = LocalAgent.Parse(p).ReadOnlyMcpConfig() };
+            case "local.sessions":
+            {
+                if (isolated) throw new InvalidOperationException("Local sessions are unavailable in isolated mode.");
+                if (Text(p,"workspace") != ContextKey) throw new InvalidOperationException("Your workspace changed.");
+                var current = ContextKey;
+                var result = await LocalAgent.ListAsync();
+                if (disposed || current != ContextKey) throw new InvalidOperationException("Your workspace changed.");
+                return result;
+            }
             case "terminal.create":
             {
                 string id = Guid.NewGuid().ToString("N"); string shell = TerminalProfile.Validate(p.TryGetProperty("shell",out var requested) ? requested.GetString() ?? "wsl" : "wsl");
                 var local = new LocalTerminal(id,ContextKey,shell);
+                if (p.TryGetProperty("agent",out var agent))
+                {
+                    if (isolated || shell != "wsl" || Text(p,"workspace") != ContextKey)
+                        throw new InvalidOperationException("Select a session in the active workspace.");
+                    local.Agent = LocalAgent.Parse(agent);
+                }
                 StartTerminal(local); terminals[id] = local; return TerminalInfo(local);
             }
             case "terminal.ready":
@@ -346,7 +364,8 @@ public sealed class StationRuntime : IDisposable
     {
         terminal.Generation++; int generation = terminal.Generation; terminal.InFlight = false; terminal.ExitCode = null;
         while (terminal.Output.TryDequeue(out _)) { } Interlocked.Exchange(ref terminal.Queued,0);
-        terminal.Session = new PtySession(terminal.Shell,isolated,120,32,text =>
+        var profile = terminal.Agent?.Profile() ?? TerminalProfile.Resolve(terminal.Shell,isolated);
+        terminal.Session = new PtySession(profile,120,32,text =>
         {
             while (!terminal.Disposed && Volatile.Read(ref terminal.Generation) == generation && Volatile.Read(ref terminal.Queued) > 4000000) Thread.Sleep(5);
             if (terminal.Disposed || Volatile.Read(ref terminal.Generation) != generation) return;
@@ -396,6 +415,7 @@ public sealed class StationRuntime : IDisposable
     public void Dispose() { if (disposed) return; disposed = true; NavigationChanged -= OnNavigationChanged; terminalTimer.Stop(); foreach (var terminal in terminals.Values) terminal.Dispose(); terminals.Clear(); client?.Dispose(); }
     private sealed class LocalTerminal(string id,string workspace,string shell) : IDisposable
     {
+        public LocalAgent? Agent;
         public string Id = id, Workspace = workspace, Shell = shell; public bool Ready, InFlight; public volatile bool Disposed;
         public int Generation, Queued; public int? ExitCode; public PtySession? Session; public ConcurrentQueue<string> Output = new();
         public void Dispose() { Disposed = true; Generation++; Session?.Dispose(); }

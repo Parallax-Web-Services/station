@@ -8,23 +8,27 @@
     "node": ">=22"
   },
   "scripts": {
-    "build:shell": "node scripts/build-shell.mjs",
+    "build:shell": "node scripts/build-shell.mjs && npm run build:local",
     "check:source": "node scripts/check-source.mjs",
     "gateway": "node gateway/server.mjs",
     "test:gateway": "node --test tests/gateway.test.mjs",
-    "test:desktop": "node --test tests/desktop-coordinates.test.mjs"
+    "test:desktop": "node --test tests/desktop-coordinates.test.mjs",
+    "local": "node gateway/local/main.mjs",
+    "build:local": "node scripts/build-local.mjs"
   },
   "dependencies": {
-    "react": "19.2.7",
-    "react-dom": "19.2.7",
     "@headlessui/react": "2.2.10",
     "@heroicons/react": "2.2.0",
-    "clsx": "2.1.1"
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "clsx": "2.1.1",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "ws": "8.23.4"
   },
   "devDependencies": {
-    "esbuild": "0.25.12",
     "@tailwindcss/node": "4.3.2",
     "@tailwindcss/oxide": "4.3.2",
+    "esbuild": "0.25.12",
     "tailwindcss": "4.3.2"
   }
 }

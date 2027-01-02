@@ -19,8 +19,10 @@ public sealed class PtySession : IDisposable
     internal bool Running => Volatile.Read(ref disposed) == 0 && !process.HasExited;
 
     public PtySession(string shell, bool isolatedTest, int columns, int rows, Action<string> received, Action<int>? exited = null)
+        : this(TerminalProfile.Resolve(shell,isolatedTest),columns,rows,received,exited) { }
+
+    internal PtySession(TerminalProfile launch, int columns, int rows, Action<string> received, Action<int>? exited = null)
     {
-        var launch = TerminalProfile.Resolve(shell,isolatedTest);
         DisplayName = launch.DisplayName;
         SafeFileHandle? inputRead = null, inputWrite = null, outputRead = null, outputWrite = null;
         IntPtr attributes = IntPtr.Zero; bool initialized = false;

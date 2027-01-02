@@ -252,6 +252,18 @@ internal static class WebShellChecks
             catch (InvalidOperationException error) when (error.Message.Contains(reason, StringComparison.Ordinal)) { return; }
             throw new InvalidOperationException("Station accepted an invalid remote desktop request.");
         }
+        const string targetId = "0fc7b291-227c-44a6-8bf2-ad6f2059aeee";
+        var config = await Rpc("local.mcp", new { workspace=host.Runtime.ContextKey, provider="codex", id=targetId, mode="queue" });
+        using (var jsonConfig = JsonDocument.Parse(config.GetProperty("text").GetString()!))
+        {
+            var mcpArgs = jsonConfig.RootElement.GetProperty("mcpServers").GetProperty("station-codex-0fc7b291")
+                .GetProperty("args").EnumerateArray().Select(x=>x.GetString()).ToArray();
+            if (mcpArgs.Length != 8 || mcpArgs[5] != "mcp" || mcpArgs[6] != "codex" || mcpArgs[7] != targetId ||
+                mcpArgs.Contains("--allow-send")) throw new InvalidOperationException("MCP template must bind one read-only session.");
+        }
+        await RejectRemote("local.mcp", new { workspace=host.Runtime.ContextKey, provider="codex", id=targetId+" --allow-send", mode="read" }, "valid session");
+        await RejectRemote("local.mcp", new { workspace=host.Runtime.ContextKey, provider="claude", id="1234abcd", mode="queue" }, "valid session");
+        await RejectRemote("local.sessions", new { workspace=host.Runtime.ContextKey }, "isolated mode");
         await RejectRemote("desktop.access", new { workspace = "other-workspace" }, "workspace changed");
         await RejectRemote("desktop.launch", new { workspace = host.Runtime.ContextKey }, "Unknown remote desktop action");
         await RejectRemote("desktop.host.enable", new { workspace = host.Runtime.ContextKey }, "Sign in to Station");

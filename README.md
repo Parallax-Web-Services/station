@@ -92,6 +92,10 @@ Station-authored code is [MIT licensed](LICENSE). Included dependencies retain t
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). This is source availability for an actively developed client; no signed stable binary release is promised yet.
 
+## Local agent sessions
+
+Choose **Terminal → Agent sessions** to open a running Codex thread or Claude Code background job from WSL. Station starts read-only. Enable queued messages for Codex or interactive attachment for Claude Code if needed. **Copy MCP setup** prepares a read-only connection for a desktop client. See [local sessions and protocols](docs/LOCAL-SESSIONS.md).
+
 ## Terminal forwarding
 
 In **Terminal**, select the running WSL, PowerShell or Command Prompt session and choose **Forward to Shuttle**. Open it from **Stations** in Shuttle. Sign in on both devices and approve the correct device on the PC. The phone can run commands in the selected shell. See [terminal forwarding and switching Stations](docs/REMOTE-DESKTOP.md#forward-a-terminal-to-shuttle).
