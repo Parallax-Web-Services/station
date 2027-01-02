@@ -1,0 +1,59 @@
+<Window x:Class="Parallax.Station.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PARALLAX STATION" Icon="Assets/Parallax.ico"
+        Width="1260" Height="820" MinWidth="760" MinHeight="480"
+        WindowStartupLocation="CenterScreen" Background="#100D18"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="6"
+                      GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+    <Grid x:Name="Frame">
+        <!-- Keep window controls usable even while the shell loads or shows a modal. -->
+        <StackPanel x:Name="CaptionButtons" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Orientation="Horizontal" Height="44" Panel.ZIndex="1" WindowChrome.IsHitTestVisibleInChrome="True">
+            <StackPanel.Resources>
+                <SolidColorBrush x:Key="CaptionHover" Color="#28FFFFFF"/>
+                <Style TargetType="Button">
+                    <Setter Property="Width" Value="46"/>
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Foreground" Value="#E7E0EF"/>
+                    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+                    <Setter Property="FontSize" Value="10"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Button">
+                                <Border Background="{TemplateBinding Background}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{StaticResource CaptionHover}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter Property="Background" Value="#18FFFFFF"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Resources>
+            <Button Content="&#xE921;" ToolTip="Minimize" AutomationProperties.Name="Minimize" Click="Minimize"/>
+            <Button x:Name="MaximizeButton" Content="&#xE922;" ToolTip="Maximize" AutomationProperties.Name="Maximize" Click="ToggleMaximize"/>
+            <Button Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close" Click="CloseWindow">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#C42B1C"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </StackPanel>
+    </Grid>
+</Window>

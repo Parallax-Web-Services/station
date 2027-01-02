@@ -11,10 +11,12 @@ import { resolveProduct } from './app-identity.mjs';
 import RemoteDesktop, { RemoteDesktopIcon } from './RemoteDesktop';
 import BrowserControls from './BrowserControls';
 import ProviderChat, { ProviderKeys, cloudComposer, confirmLeaveChat } from './ProviderChat';
+import NebulaMembership from './NebulaMembership';
 import SlipstreamWorkspace from './SlipstreamWorkspace';
 import { call, subscribe } from './bridge';
 import { startAsk, askLaunch } from './ask-launch.mjs';
 import './station.css';
+import './titlebar.css';
 
 const additionalProducts = brands.map(brand => ({ key: brand.key, name: brand.name, role: brand.role, description: brand.role + '.', accent: brand.accent, icon: '/assets/' + brand.mark.split('/').pop(), href: brand.url, links: [{ id: 'service', label: 'Open ' + brand.name, href: brand.url }] }));
 const products = [...ecosystem.products.map(product => ({ ...product, icon: '/assets/' + product.brand.asset })), ...additionalProducts];
@@ -77,6 +79,46 @@ function Button({ children, icon: Component, quiet, className = '', ...props }) 
 function Status({ value }) { return <span className={`status status-${value || 'unknown'}`}><i />{String(value || 'unknown').replaceAll('_', ' ')}</span>; }
 function Empty({ title, children, action }) { return <div className="empty-state"><div className="empty-symbol"><FolderIcon /></div><h3>{title}</h3>{children && <p>{children}</p>}{action}</div>; }
 function Heading({ eyebrow, title, children, actions }) { return <header className="page-heading"><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{children && <p>{children}</p>}</div>{actions && <div className="heading-actions">{actions}</div>}</header>; }
+function TitleBar({ tabs, active, selectTab, closeTab, dragTab, detachTab, openTerminal }) {
+  const strip = useRef(null), dragArea = useRef(null);
+  useEffect(() => {
+    const report = () => window.chrome.webview.postMessage({
+      type: 'window.dragStart', x: dragArea.current.getBoundingClientRect().left
+    });
+    const observer = new ResizeObserver(report);
+    observer.observe(strip.current);
+    observer.observe(dragArea.current);
+    report();
+    return () => observer.disconnect();
+  }, []);
+  const navigate = event => {
+    if (!event.target.closest('[role=tab]')) return;
+    const index = tabs.findIndex(tab => tab.id === active);
+    const next = { ArrowRight: (index+1)%tabs.length, ArrowLeft: (index-1+tabs.length)%tabs.length, Home: 0, End: tabs.length-1 }[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    selectTab(tabs[next].id);
+    strip.current.querySelectorAll('[role=tab]')[next]?.focus();
+  };
+  return <div className="station-titlebar">
+    <div className="station-tabstrip" ref={strip} role="tablist" aria-label="Workspace tabs" onKeyDown={navigate}
+      onWheel={event => { if (!event.deltaX && !event.ctrlKey) strip.current.scrollLeft += event.deltaY; }}>
+      {tabs.map(tab => <div key={tab.id} data-tab-id={tab.id} className={`station-tab ${tab.id === active ? 'selected' : ''}`}
+        onPointerDown={event => { if (event.button === 1) event.preventDefault(); else dragTab(event,tab); }}
+        onAuxClick={event => { if (event.button === 1) { event.preventDefault(); closeTab(tab); } }}>
+        <button role="tab" tabIndex={tab.id === active ? 0 : -1} aria-selected={tab.id === active} onClick={() => selectTab(tab.id)} title={tabTitle(tab)}>
+          <TabIcon tab={tab} /><span>{tabTitle(tab)}</span>
+        </button>
+        {tab.type !== 'home' && <>
+          <button className="tab-detach" title="Move to new window (or drag out)" aria-label={`Move ${tabTitle(tab)} to new window`} onClick={() => detachTab(tab)}><ArrowTopRightOnSquareIcon /></button>
+          <button aria-label={`Close ${tabTitle(tab)}`} className="tab-close" onClick={() => closeTab(tab)}><XMarkIcon /></button>
+        </>}
+      </div>)}
+    </div>
+    <button className="new-terminal-tab" aria-label="New terminal tab" title="New terminal tab (Ctrl+T)" onClick={openTerminal}><PlusIcon /></button>
+    <div className="titlebar-drag" aria-hidden="true" ref={dragArea} />
+  </div>;
+}
 function App() {
   const [sidebarWidth, setSidebarWidth] = useState(() => Math.max(220,Math.min(560,Number(localStorage.getItem('station.sidebar.width')) || 272)));
   const [auth, setAuth] = useState(emptyAuth), [notice, setNotice] = useState(''), [booting, setBooting] = useState(true);
@@ -102,15 +144,24 @@ function App() {
   };
   const openTab = tab => { setTabs(previous => previous.some(item => item.id === tab.id) ? previous : [...previous, tab]); selectTab(tab.id); };
   const openPage = (type, title) => openTab({ id: `${context}:${type}`, type, title, workspace: context });
+  const visibleTabs = tabs.filter(tab => tab.workspace === 'global' || tab.workspace === context);
+  const openTerminal = () => {
+    const shell = terminalInstances.get(terminalSelections.get(selected.id))?.shell || 'wsl';
+    let number = 1;
+    while (visibleTabs.some(tab => tab.terminalNumber === number)) number++;
+    openTab({ id: `terminal:${crypto.randomUUID()}`, type: 'terminal', terminalNumber: number,
+      title: number === 1 ? 'Terminal' : `Terminal ${number}`, workspace: context, shell });
+  };
+  window.station.openTerminal = openTerminal;
   const closeTab = tab => {
     if (tab.type === 'home' || !confirmLeaveChat(tab.browserId)) return;
     const launch = askLaunch(tab.browserId);
     if (launch?.composer.dirty() && !window.confirm('Close Ask and discard the current draft?')) return;
     launch?.close();
     if (tab.type === 'browser') call('browser.close', { id: tab.browserId }).catch(noop);
-    if (tab.type === 'terminal') for (const session of terminalInstances.values()) if (session.workspace === tab.workspace) call('terminal.close', { id: session.id }).catch(noop);
-    const index=tabs.findIndex(item=>item.id===tab.id);
-    setTabs(previous => previous.filter(item => item.id !== tab.id)); if (active === tab.id) selectTab(tabs[index-1]?.id || tabs[index+1]?.id || 'home');
+    if (tab.type === 'terminal') call('terminal.closeTab', { tabId: tab.id }).catch(noop);
+    const index=visibleTabs.findIndex(item=>item.id===tab.id);
+    setTabs(previous => previous.filter(item => item.id !== tab.id)); if (active === tab.id) selectTab(visibleTabs[index-1]?.id || visibleTabs[index+1]?.id || 'home');
   };
   const openBrowser = async (url, title = 'Browser', options = {}) => run(async () => {
     const openingAsk = isAskAddress(url);
@@ -218,15 +269,15 @@ function App() {
   });
   window.station.captureTab = async tab => {
     const sessions = [];
-    if (tab.type === 'terminal') for (const value of terminalInstances.values()) if (value.workspace === tab.workspace) {
+    if (tab.type === 'terminal') for (const value of terminalInstances.values()) if (value.tabId === tab.id && value.workspace === tab.workspace) {
       await new Promise(resolve => value.terminal.write('',resolve));
-      sessions.push({ id: value.id, workspace: value.workspace, shell: value.shell, displayName: value.displayName, machine: value.machine, snapshot: value.serializer.serialize() });
+      sessions.push({ id: value.id, tabId: tab.id, workspace: value.workspace, shell: value.shell, displayName: value.displayName, machine: value.machine, snapshot: value.serializer.serialize() });
     }
-    return { tab, sessions, selectedTerminal: terminalSelections.get(tab.workspace), project: projectData[`${tab.workspace}:${tab.projectId}`] };
+    return { tab, sessions, selectedTerminal: terminalSelections.get(tab.id), project: projectData[`${tab.workspace}:${tab.projectId}`] };
   };
   window.station.receiveTab = payload => {
     for (const session of payload.sessions) terminalRestores.set(session.id,session);
-    if (payload.selectedTerminal) terminalSelections.set(payload.tab.workspace,payload.selectedTerminal);
+    if (payload.selectedTerminal) terminalSelections.set(payload.tab.id,payload.selectedTerminal);
     if (payload.project) setProjectData(previous => ({ ...previous, [`${payload.tab.workspace}:${payload.tab.projectId}`]: payload.project }));
     openTab(payload.tab);
   };
@@ -245,11 +296,13 @@ function App() {
     const cancel = () => { element.removeEventListener('pointerup',up); element.removeEventListener('pointercancel',cancel); };
     element.addEventListener('pointerup',up); element.addEventListener('pointercancel',cancel);
   };
-  const visibleTabs = tabs.filter(tab => tab.workspace === 'global' || tab.workspace === context);
   window.station.cycleTabs = direction => {
-    const index = visibleTabs.findIndex(tab => tab.id === active);
+    const index = visibleTabs.findIndex(tab => tab.id === activeTab.current);
     const tab = visibleTabs[(index + direction + visibleTabs.length) % visibleTabs.length];
-    if (tab) selectTab(tab.id);
+    if (tab) {
+      selectTab(tab.id);
+      if (document.activeElement?.closest('.station-tabstrip')) document.querySelectorAll('.station-tabstrip [role=tab]')[visibleTabs.indexOf(tab)]?.focus();
+    }
   };
   window.station.selectNumberedTab = number => { const tab = visibleTabs[number === 9 ? visibleTabs.length - 1 : number - 1]; if (tab) selectTab(tab.id); };
   window.station.openBrowser = openBrowser;
@@ -315,9 +368,10 @@ function App() {
     run(async () => { const result = await call('bootstrap'); setAuth(result); currentRef.current = result.workspace?.key || 'local'; }).finally(() => setBooting(false));
     window.chrome.webview.postMessage({ type: 'ready' });
     const listener = event => {
+      if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 't') { event.preventDefault(); window.station.openTerminal(); }
       if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'j') { event.preventDefault(); window.station.openAsk(); }
       if (event.ctrlKey && event.key.toLowerCase() === 'k') { event.preventDefault(); selectTab('home'); requestAnimationFrame(() => searchRef.current?.focus()); }
-      if (event.ctrlKey && (event.key === 'Tab' || event.key === 'PageUp' || event.key === 'PageDown')) { event.preventDefault(); window.station.cycleTabs(event.shiftKey || event.key === 'PageUp' ? -1 : 1); }
+      if (event.ctrlKey && !event.altKey && (event.key === 'Tab' || event.key === 'PageUp' || event.key === 'PageDown')) { event.preventDefault(); window.station.cycleTabs(event.shiftKey || event.key === 'PageUp' ? -1 : 1); }
       if (event.altKey && /^[1-9]$/.test(event.key)) { event.preventDefault(); window.station.selectNumberedTab(Number(event.key)); }
       if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === 'w' && !event.target.closest('.xterm')) { event.preventDefault(); window.station.closeCurrent(); }
     };
@@ -329,6 +383,10 @@ function App() {
     setExpanded(previous => new Set([...previous, `org:${workspace.key}`]));
   }, [workspace?.key, auth.organizations]);
   useEffect(() => subscribe(event => {
+    if (event.type === 'window.frame') {
+      document.documentElement.classList.toggle('fullscreen', event.fullscreen);
+      document.documentElement.classList.toggle('maximized', event.maximized);
+    }
     if (event.type === 'notice') setNotice(appNames(event.message));
     if (event.type === 'ask.connect' && event.workspace === currentRef.current) {
       openTab({ id: `${event.workspace}:connect`, type:'connect', title:'Connect SLIPSTREAM', workspace:event.workspace });
@@ -371,12 +429,12 @@ function App() {
       const current = selected.type === 'slipstream' ? product.key === 'slipstream' : selected.type === 'browser' && resolveProduct(products,selected.url)?.key === product.key;
       return <button key={product.key} className={current ? 'current' : ''} aria-label={`Open ${product.name}`} aria-busy={openingApps.has(product.href)} disabled={openingApps.has(product.href)} aria-current={current ? 'page' : undefined} onClick={() => openApplication(product.href,product.name)}><img src={product.icon} alt="" /><span>{openingApps.has(product.href) ? `Opening ${product.name}…` : product.name}</span></button>;
     })}</nav></section>
-    <div className="sidebar-tools"><button onClick={() => openPage('terminal', 'Terminal')}><CommandLineIcon />Terminal<span>Local</span></button><button aria-current={selected.type === 'remote' ? 'page' : undefined} onClick={() => openPage('remote', 'Remote desktop')}><RemoteDesktopIcon />Remote desktop</button><button onClick={() => openPage('machine', 'Infrastructure')}><ComputerDesktopIcon />Infrastructure</button><button onClick={() => openPage('settings', 'Settings')}><Cog6ToothIcon />Settings</button></div>
+    <div className="sidebar-tools"><button onClick={openTerminal}><CommandLineIcon />Terminal<span>Local</span></button><button aria-current={selected.type === 'remote' ? 'page' : undefined} onClick={() => openPage('remote', 'Remote desktop')}><RemoteDesktopIcon />Remote desktop</button><button onClick={() => openPage('machine', 'Infrastructure')}><ComputerDesktopIcon />Infrastructure</button><button onClick={() => openPage('settings', 'Settings')}><Cog6ToothIcon />Settings</button></div>
     <div role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={220} aria-valuemax={Math.min(560,window.innerWidth-480)} aria-valuenow={sidebarWidth} tabIndex={0} className="sidebar-resize-handle" onDoubleClick={() => setSidebarWidth(272)} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setSidebarWidth(width => Math.max(220,Math.min(560,window.innerWidth-480,width+(event.key === 'ArrowRight' ? 16 : -16)))); } }} onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); event.currentTarget.dataset.dragging='true'; }} onPointerMove={event => { if(event.currentTarget.dataset.dragging==='true') setSidebarWidth(Math.max(220,Math.min(560,window.innerWidth-480,event.clientX))); }} onPointerUp={event => { delete event.currentTarget.dataset.dragging; event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={event => { delete event.currentTarget.dataset.dragging; }} />
     <div className="sidebar-account"><span className="account-avatar">{auth.user?.initials || 'P'}</span><span><strong>{auth.user?.name || 'Your workspace'}</strong><small>{auth.connectionIssue ? 'Offline · saved connection' : auth.connected ? workspace?.name || 'Choose an organization' : 'Connect to get started'}</small></span><i className={auth.connected ? 'online' : ''} /></div>
   </div>;
-  const navigateCommand = event => { if (event.key !== 'Enter' || event.nativeEvent.isComposing) return; event.preventDefault(); const input = query.trim(); if (input.startsWith('https://')) { openBrowser(input,'Browser',{forceInside:true}); } else if (input === '/ask') openAsk(); else if (input === '/terminal') openPage('terminal', 'Terminal'); else if (input === '/remote') openPage('remote', 'Remote desktop'); else if ((input === '/machine' || input === '/infrastructure')) openPage('machine', 'Infrastructure'); else if (input === '/connect') openPage('connect', 'Connect SLIPSTREAM'); else if (input.startsWith('/workstream ') && /^\d+$/.test(input.slice(12))) openWorkstream(Number(input.slice(12))); else if (input && !input.startsWith('/')) composeAsk(input); };
-  const home = <div className={`station-page home-page${auth.connected ? ' returning-home' : ''}`}><div className="home-intro"><img className="home-orbital" src="/assets/parallax-mark.svg" alt="" /><span className="eyebrow">{workspace?.name || 'PARALLAX STATION'}</span><h1>What needs to move forward?</h1><p>One workspace for your people, projects, and continuous work.</p></div><div className="command-input"><MagnifyingGlassIcon /><input ref={searchRef} maxLength={6000} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={navigateCommand} placeholder="Ask Parallax, paste a screenshot, or find work…" aria-label="Workspace search and commands" /><kbd>↵</kbd></div><div className="command-hints"><button className="home-ask-button" disabled={openingAsk} aria-busy={openingAsk} onClick={() => composeAsk(query.trim())}><img src={ask.icon} alt="" />{openingAsk ? 'Opening Ask Parallax…' : ask.name}</button><button onClick={() => openPage('terminal', 'Terminal')}><CommandLineIcon />Open terminal</button><button onClick={() => openPage('apps', 'Apps')}><Squares2X2Icon />Explore apps</button><button onClick={() => openBrowser('https://continuum.ceo/parallax-meetings/', 'Parallax meetings', { forceInside: true })}>Open meetings</button></div>
+  const navigateCommand = event => { if (event.key !== 'Enter' || event.nativeEvent.isComposing) return; event.preventDefault(); const input = query.trim(); if (input.startsWith('https://')) { openBrowser(input,'Browser',{forceInside:true}); } else if (input === '/ask') openAsk(); else if (input === '/terminal') openTerminal(); else if (input === '/remote') openPage('remote', 'Remote desktop'); else if ((input === '/machine' || input === '/infrastructure')) openPage('machine', 'Infrastructure'); else if (input === '/connect') openPage('connect', 'Connect SLIPSTREAM'); else if (input.startsWith('/workstream ') && /^\d+$/.test(input.slice(12))) openWorkstream(Number(input.slice(12))); else if (input && !input.startsWith('/')) composeAsk(input); };
+  const home = <div className={`station-page home-page${auth.connected ? ' returning-home' : ''}`}><div className="home-intro"><img className="home-orbital" src="/assets/parallax-mark.svg" alt="" /><span className="eyebrow">{workspace?.name || 'PARALLAX STATION'}</span><h1>What needs to move forward?</h1><p>One workspace for your people, projects, and continuous work.</p></div><div className="command-input"><MagnifyingGlassIcon /><input ref={searchRef} maxLength={6000} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={navigateCommand} placeholder="Ask Parallax, paste a screenshot, or find work…" aria-label="Workspace search and commands" /><kbd>↵</kbd></div><div className="command-hints"><button className="home-ask-button" disabled={openingAsk} aria-busy={openingAsk} onClick={() => composeAsk(query.trim())}><img src={ask.icon} alt="" />{openingAsk ? 'Opening Ask Parallax…' : ask.name}</button><button onClick={openTerminal}><CommandLineIcon />Open terminal</button><button onClick={() => openPage('apps', 'Apps')}><Squares2X2Icon />Explore apps</button><button onClick={() => openBrowser('https://continuum.ceo/parallax-meetings/', 'Parallax meetings', { forceInside: true })}>Open meetings</button></div>
     {auth.connectionIssue && <section className="surface connection-status" role="status"><h2>SLIPSTREAM is unavailable</h2><p>{auth.connectionIssue.message}</p><p>Your saved connection is retained. Local tools remain available.</p><Button icon={ArrowPathIcon} disabled={connectionBusy} onClick={retryConnection}>{connectionBusy?'Retrying…':'Retry connection'}</Button></section>}
     {(!workspace || !auth.connected) ? auth.connectionIssue ? null : <div className="welcome-panel"><div><span className="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Your work belongs here.</h2><p>Connect SLIPSTREAM to bring your organizations, projects, tasks, and ongoing work into Station.</p></div><Button icon={ArrowUpRightIcon} onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM</Button></div> : <>
       <div className="section-heading"><h2>Resume work</h2><Button quiet icon={ArrowPathIcon} onClick={() => run(() => refreshHome(workspace))}>Refresh</Button></div>
@@ -386,13 +444,9 @@ function App() {
   </div>;
   const commitDecision = async () => { setBusy(true); await run(async () => { await scoped('approval.commit', { challenge: decision.challenge }); setDecision(null); window.dispatchEvent(new CustomEvent('station:refresh-workstream')); }); setBusy(false); };
   const topbar = <><div className="context-path"><AppIdentity tab={selected} /><ChevronRightIcon /><span className="context-workspace">{workspace?.name || 'Local workspace'}</span></div><div className="topbar-end"><span className="local-indicator"><i />{auth.machine || 'This device'}</span><Button quiet icon={PlusIcon} onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect</Button></div></>;
-  return <div className="station-host" style={{'--station-sidebar-width': `${sidebarWidth}px`}}><AppShell sidebar={sidebar} topbar={topbar}>
-    <div className="station-tabstrip" role="tablist" aria-label="Workspace tabs" onKeyDown={event => {
-      if (!event.target.closest('[role=tab]')) return;
-      const index = visibleTabs.findIndex(tab => tab.id === active);
-      const next = event.key === 'ArrowRight' ? (index+1)%visibleTabs.length : event.key === 'ArrowLeft' ? (index-1+visibleTabs.length)%visibleTabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? visibleTabs.length-1 : -1;
-      if (next>=0) { event.preventDefault(); selectTab(visibleTabs[next].id); requestAnimationFrame(() => document.querySelectorAll('.station-tabstrip [role=tab]')[next]?.focus()); }
-    }}>{tabs.filter(tab => tab.workspace === 'global' || tab.workspace === context).map(tab => <div key={tab.id} data-tab-id={tab.id} className={`station-tab ${tab.id === active ? 'selected' : ''}`} onPointerDown={event => { if (event.button === 1) event.preventDefault(); else dragTab(event,tab); }} onAuxClick={event => { if (event.button === 1) { event.preventDefault(); closeTab(tab); } }}><button role="tab" tabIndex={tab.id === active ? 0 : -1} aria-selected={tab.id === active} onClick={() => selectTab(tab.id)}><TabIcon tab={tab} /><span>{tabTitle(tab)}</span></button>{tab.type !== 'home' && <button className="tab-detach" title="Move to new window (or drag out)" aria-label={`Move ${tabTitle(tab)} to new window`} onClick={() => detachTab(tab)}><ArrowTopRightOnSquareIcon /></button>}{tab.type !== 'home' && <button aria-label={`Close ${tabTitle(tab)}`} className="tab-close" onClick={() => closeTab(tab)}><XMarkIcon /></button>}</div>)}</div>
+  return <div className="station-host" style={{'--station-sidebar-width': `${sidebarWidth}px`}}>
+    <TitleBar tabs={visibleTabs} active={active} selectTab={selectTab} closeTab={closeTab} dragTab={dragTab} detachTab={detachTab} openTerminal={openTerminal} />
+    <AppShell sidebar={sidebar} topbar={topbar}>
     {notice && <div className="station-notice" role="status"><ExclamationTriangleIcon /><span>{notice}</span><button aria-label="Dismiss notice" onClick={() => setNotice('')}><XMarkIcon /></button></div>}
     <div className="station-content">{tabs.map(tab => <section role="tabpanel" aria-label={tab.title} key={tab.id} className={`tab-pane ${tab.id === active && (tab.workspace === context || tab.workspace === 'global') ? 'active' : ''}`}>
       {tab.type === 'home' && home}
@@ -400,10 +454,10 @@ function App() {
       {tab.type === 'slipstream' && <SlipstreamWorkspace active={tab.id === active} workspace={workspace} connected={auth.connected} openConnect={() => openPage('connect','Connect SLIPSTREAM')} openWorkstream={openWorkstream} run={run} onWorkstreams={setWorkstreams} />}
       {tab.type === 'connect' && <Connect origin={auth.origin} run={run} onConnected={data => { setAuth(data); currentRef.current = data.workspace?.key || 'local'; setProjects({}); setProjectData({}); selectTab('home'); }} />}
       {tab.type === 'project' && <Project data={projectData[`${tab.workspace}:${tab.projectId}`]} selectedTask={tab.task} active={tab.id === active && tab.workspace === context} identity={workspace} run={run} refresh={() => loadProject(workspace, tab.projectId)} onSelectTask={task => setTabs(previous => previous.map(item => item.id === tab.id ? { ...item, task } : item))} openWorkstream={openWorkstream} />}
-      {tab.type === 'workstream' && <Workstream id={tab.resourceId} active={tab.id === active && tab.workspace === context} workspace={workspace} run={run} onVisits={setVisits} openBrowser={openBrowser} openTerminal={() => openPage('terminal', 'Terminal')} onDecision={setDecision} />}
-      {tab.type === 'terminal' && <Terminals active={tab.id === active && tab.workspace === context} context={tab.workspace} run={run} />}
+      {tab.type === 'workstream' && <Workstream id={tab.resourceId} active={tab.id === active && tab.workspace === context} workspace={workspace} run={run} onVisits={setVisits} openBrowser={openBrowser} openTerminal={openTerminal} onDecision={setDecision} />}
+      {tab.type === 'terminal' && <Terminals active={tab.id === active && tab.workspace === context} tab={tab} run={run} />}
       {tab.type === 'remote' && tab.id === active && tab.workspace === context && <RemoteDesktop workspace={context} />}
-      {tab.type === 'machine' && <Infrastructure active={tab.id === active} workspace={workspace} run={run} openBrowser={openBrowser} openTerminal={()=>openPage('terminal','Terminal')} />}
+      {tab.type === 'machine' && <Infrastructure active={tab.id === active} workspace={workspace} run={run} openBrowser={openBrowser} openTerminal={openTerminal} />}
       {tab.type === 'settings' && <div className="station-page"><Heading eyebrow="STATION" title="Settings">Your account, device, and workspace connection.</Heading><section className="surface settings-section"><h2>{auth.user?.name || 'Not connected'}</h2><p>{workspace?.name || 'Connect an authorized organization to resume its work.'}</p><label className="optional-app-setting"><input type="checkbox" aria-label="Show NEXUS for SaaS administration" checked={auth.navigation?.showNexusApp === true} disabled={!auth.connected} onChange={event => { const showNexusApp = event.target.checked; run(async () => { const navigation = await call('navigation.save', { companyGroups: [], hiddenTeams: [], ...auth.navigation, showNexusApp }); setAuth(previous => ({ ...previous, navigation })); }); }} /><span><strong>Show NEXUS</strong><small>For managing identity and customers in your own SaaS. Hidden by default.</small></span></label><Button onClick={() => openPage('connect', 'Connect SLIPSTREAM')}>Connect SLIPSTREAM</Button>{auth.connected && <Button quiet onClick={() => run(async () => { const result = await call('auth.logout'); setAuth(result); setProjects({}); setProjectData({}); setDashboard(null); setWorkstreams([]); selectTab('home'); })}>Disconnect this device</Button>}</section><ProviderKeys workspace={tab.workspace} active={tab.id === active && tab.workspace === context} run={run} /><BrowserControls run={run} openBrowser={openBrowser} /></div>}
       {tab.type === 'browser' && <BrowserSurface tab={tab} captureForAsk={captureForAsk} active={tab.id === active && tab.workspace === context} run={run} />}
     </section>)}</div>
@@ -460,17 +514,22 @@ function Workstream({ id, active, workspace, run, onVisits, openBrowser, openTer
     <div><section className="surface execution-panel"><h2>Execution</h2>{(work.cycles || []).map(cycle => <div className="execution-item" key={cycle.id}><span>{cycle.type?.replaceAll('_', ' ')}</span><Status value={cycle.status} /><small>{cycle.execution_target || 'Configured target'}</small></div>)}{!work.cycles?.length && <p className="muted">No execution reported.</p>}</section><section className="surface decisions-panel"><h2>Tasks and decisions</h2>{(work.tasks || []).map(task => <div className="decision-task" key={task.id}><h3>{task.title}</h3><Status value={task.status} /><p>{task.description}</p>{task.status === 'proposed' && <div className="decision-buttons">{['approve', 'reject'].map(action => <Button quiet key={action} onClick={() => run(async () => onDecision(await call('approval.prepare', { ...scope, task: task.id, action })))}>{action === 'approve' ? 'Review approval' : 'Reject'}</Button>)}</div>}</div>)}</section>{work.project?.repos?.length > 0 && <section className="surface"><h2>Repositories</h2>{work.project.repos.map(repo => <Button quiet key={repo.id} onClick={() => openBrowser(repo.url, repo.name || 'Repository')}>{repo.name || repo.url}<ArrowUpRightIcon /></Button>)}</section>}</div></div>
   </div>;
 }
-function Terminals({ active, context, run }) {
-  const restored = () => [...terminalRestores.values()].filter(session => session.workspace === context);
-  const restoredSelection = () => restored().find(session => session.id === terminalSelections.get(context)) || restored()[0];
-  const [sessions, setSessions] = useState(restored), [selected, setSelected] = useState(() => restoredSelection()?.id || null), [shell, setShell] = useState(() => restoredSelection()?.shell || 'wsl');
+function Terminals({ active, tab, run }) {
+  const sessionTabs = useRef(null);
+  const restored = () => [...terminalRestores.values()].filter(session => session.workspace === tab.workspace && session.tabId === tab.id);
+  const restoredSelection = () => restored().find(session => session.id === terminalSelections.get(tab.id)) || restored()[0];
+  const [sessions, setSessions] = useState(restored), [selected, setSelected] = useState(() => restoredSelection()?.id || null), [shell, setShell] = useState(() => restoredSelection()?.shell || tab.shell || 'wsl');
   const creating = useRef(false);
   const windowsProfile = useRef(shell === 'wsl' ? 'cmd' : shell);
-  terminalSelections.set(context,selected);
+  useEffect(() => {
+    terminalSelections.set(tab.id,selected);
+    if (active) sessionTabs.current.querySelector('.selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    return () => terminalSelections.delete(tab.id);
+  }, [tab.id, selected, active]);
   const add = async (profile = shell) => {
     if (!active || creating.current) return; creating.current = true;
     await run(async () => {
-      const session = await call('terminal.create', { shell: profile });
+      const session = await call('terminal.create', { shell: profile, tabId: tab.id, workspace: tab.workspace });
       setSessions(previous => [...previous, session]); setSelected(session.id); setShell(session.shell);
     });
     creating.current = false;
@@ -501,7 +560,7 @@ function Terminals({ active, context, run }) {
   }, [active, shell, sessions, selected]);
   return <div className={`terminal-page fluent-terminal ${shell === 'wsl' ? 'ubuntu-profile' : 'windows-profile'}`} data-profile={shell}>
     <div className="terminal-toolbar fluent-toolbar">
-      <div className="terminal-session-tabs">{sessions.map((session, index) => <div className={selected === session.id ? 'selected' : ''} key={session.id} onPointerDown={event => { if (event.button === 1) event.preventDefault(); }} onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(session); } }}>
+      <div className="terminal-session-tabs" ref={sessionTabs}>{sessions.map((session, index) => <div className={selected === session.id ? 'selected' : ''} key={session.id} onPointerDown={event => { if (event.button === 1) event.preventDefault(); }} onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(session); } }}>
         <button onClick={() => { setSelected(session.id); setShell(session.shell); if (session.shell !== 'wsl') windowsProfile.current = session.shell; }}>{session.shell === 'wsl' ? <img src="/assets/ubuntu.svg" alt="" /> : <CommandLineIcon />}{terminalName(session)} {index + 1}</button>
         <button aria-label={`Close terminal ${index + 1}`} onClick={() => close(session)}><XMarkIcon /></button>
       </div>)}</div>
@@ -533,7 +592,8 @@ function TerminalView({ session, active }) {
     terminal.onData(data => call('terminal.input', { id: session.id, data }).catch(noop));
     terminal.onResize(({ cols, rows }) => call('terminal.resize', { id: session.id, columns: cols, rows }).catch(noop));
     terminal.attachCustomKeyEventHandler(event => {
-      if (event.ctrlKey && event.shiftKey && ['c', 'v', 't', 'w'].includes(event.key.toLowerCase())) {
+      if (event.ctrlKey && !event.altKey && ['Tab', 'PageUp', 'PageDown', 't', 'T'].includes(event.key)) return false;
+      if (event.ctrlKey && event.shiftKey && ['c', 'v', 'w'].includes(event.key.toLowerCase())) {
         if (event.type === 'keydown' && event.key.toLowerCase() === 'c') call('clipboard.copy', { text: terminal.getSelection() }).catch(noop);
         if (event.type === 'keydown' && event.key.toLowerCase() === 'v') call('clipboard.paste').then(result => terminal.paste(result.text)).catch(noop);
         return false;
@@ -554,6 +614,7 @@ function Infrastructure({ active, workspace, run, openBrowser, openTerminal }) {
   useEffect(()=>{if(!active)return;const refresh=()=>run(async()=>setData(await call('machine')));refresh();const timer=setInterval(refresh,2000);return()=>clearInterval(timer);},[active]);
   const used=data?(data.totalMemory-data.availableMemory)/1073741824:0,total=data?data.totalMemory/1073741824:0;
   return <div className="station-page infrastructure-page"><Heading eyebrow={workspace?.name||'PARALLAX STATION'} title="Infrastructure">The hardware, networks, and execution environments that support your workspace.</Heading>
+    <NebulaMembership active={active} openBrowser={openBrowser} />
     <section className="infrastructure-local"><div className="section-heading"><div><span className="eyebrow">LOCAL HARDWARE</span><h2>{data?.name||'This computer'}</h2></div><Button quiet icon={CommandLineIcon} onClick={openTerminal}>Open terminal</Button></div>
       {data?<><p className="muted">{data.operatingSystem} · {data.processors} logical processors · Local device</p><div className="machine-grid"><section className="surface metric"><span>CPU utilization</span><strong>{data.cpuPercent==null?'Measuring…':`${data.cpuPercent.toFixed(0)}%`}</strong><progress max="100" value={data.cpuPercent||0}/></section><section className="surface metric"><span>Memory</span><strong>{used.toFixed(1)} <small>/ {total.toFixed(1)} GiB</small></strong><progress max="100" value={100*used/total}/></section></div></>:<p className="muted">Reading this device…</p>}
     </section>

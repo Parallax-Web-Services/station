@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using StationWebView = Microsoft.Web.WebView2.Wpf.WebView2CompositionControl;
@@ -52,12 +53,12 @@ public sealed partial class StationWebHost : Grid, IDisposable
     private readonly Dictionary<string,Task<CoreWebView2Environment>> environments = new();
     private readonly JsonSerializerOptions json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private RemoteView? activePage;
-    private bool disposed, fullScreen, overlayVisible;
+    private bool disposed, overlayVisible;
     internal List<Uri> ExternalNavigations { get; } = new();
     internal bool TestBrowserInstalled { get; set; }
     internal List<ProcessStartInfo> TestBrowserLaunches { get; } = new();
     private bool HasStationBrowser => isolated ? TestBrowserInstalled : StationBrowser.Installed();
-    private WindowState previousWindowState;
+    internal void ReportFrame(bool fullscreen, bool maximized) => Send(new { type = "window.frame", fullscreen, maximized });
     public StationWebHost(string? testDirectory,StationRuntime? runtime = null)
     {
         isolated = testDirectory is not null;
@@ -87,6 +88,8 @@ public sealed partial class StationWebHost : Grid, IDisposable
         }
         core.NavigationCompleted += (_, e) => { if (!e.IsSuccess) ready.TrySetException(new IOException("Shell failed to load: " + e.WebErrorStatus)); };
         core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.IsPinchZoomEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false; core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.NavigationStarting += (_, e) => { if (e.Uri != Address) e.Cancel = true; };
         core.NewWindowRequested += (_, e) => e.Handled = true;
@@ -100,7 +103,15 @@ public sealed partial class StationWebHost : Grid, IDisposable
             try
             {
                 using var document = JsonDocument.Parse(e.WebMessageAsJson); var message = document.RootElement;
-                if (message.TryGetProperty("type",out var type) && type.GetString() == "ready") { ready.TrySetResult(true); return; }
+                if (message.TryGetProperty("type",out var type))
+                {
+                    if (type.GetString() == "ready") { ready.TrySetResult(true); return; }
+                    if (type.GetString() == "window.dragStart" && Window.GetWindow(this) is MainWindow frame)
+                    {
+                        frame.SetDragStart(message.GetProperty("x").GetDouble());
+                        return;
+                    }
+                }
                 id = message.GetProperty("id").GetString(); string method = message.GetProperty("method").GetString()!; var p = message.GetProperty("params").Clone();
                 object result;
                 if (method == "window.detach") result = await Detach(p);
@@ -185,6 +196,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
         string type = tab.GetProperty("type").GetString()!;
         if (type == "home" || !new[] { "apps","connect","project","workstream","terminal","remote","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
         string workspace = tab.GetProperty("workspace").GetString()!;
+        string tabId = tab.GetProperty("id").GetString()!;
         if (workspace != Runtime.ContextKey) throw new InvalidOperationException("Select the tab's organization before moving it.");
         var source = Window.GetWindow(this)!;
         var sibling = new MainWindow(isolated ? directory : null,Runtime.CreateSibling());
@@ -197,7 +209,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
         {
             await target.Ready.WaitAsync(TimeSpan.FromSeconds(30));
             // Pause delivery before the xterm write barrier and screen snapshot.
-            if (type == "terminal") Runtime.PauseTerminals(workspace);
+            if (type == "terminal") Runtime.SetTabReady(workspace,tabId,false);
             await Browser.ExecuteScriptAsync("window.__tabTransfer=null;window.station.captureTab(" + tab.GetRawText() + ").then(value=>window.__tabTransfer={value},error=>window.__tabTransfer={error:error.message})");
             string snapshot = "null";
             for (int i = 0; i < 300; i++) { snapshot = await Browser.ExecuteScriptAsync("window.__tabTransfer"); if (snapshot != "null") break; await Task.Delay(25); }
@@ -205,7 +217,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
             if (captured.RootElement.ValueKind == JsonValueKind.Null) throw new TimeoutException("Tab snapshot timed out.");
             if (captured.RootElement.TryGetProperty("error",out var captureError)) throw new InvalidOperationException(captureError.GetString());
             snapshot = captured.RootElement.GetProperty("value").GetRawText();
-            if (type == "terminal") Runtime.MoveTerminalsTo(target.Runtime,workspace);
+            if (type == "terminal") Runtime.MoveTerminalsTo(target.Runtime,workspace,tabId);
             if (type == "browser")
             {
                 string id = tab.GetProperty("browserId").GetString()!;
@@ -220,13 +232,13 @@ public sealed partial class StationWebHost : Grid, IDisposable
         }
         catch
         {
-            if (moved && type == "terminal") target.Runtime.MoveTerminalsTo(Runtime,workspace);
+            if (moved && type == "terminal") target.Runtime.MoveTerminalsTo(Runtime,workspace,tabId);
             if (moved && type == "browser")
             {
                 string id = tab.GetProperty("browserId").GetString()!;
                 if (target.pages.Remove(id,out var page)) { target.Children.Remove(page.Control); page.Owner = this; pages[id] = page; Children.Add(page.Control); }
             }
-            if (type == "terminal") Runtime.ResumeTerminals(workspace);
+            if (type == "terminal") Runtime.SetTabReady(workspace,tabId,true);
             sibling.Close(); throw;
         }
     }
@@ -235,24 +247,40 @@ public sealed partial class StationWebHost : Grid, IDisposable
         control.PreviewKeyDown += (_, e) =>
         {
             var owner = currentOwner?.Invoke() ?? this;
-            bool ctrl = System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control);
-            if (e.Key == System.Windows.Input.Key.F11)
-            {
-                e.Handled = true; Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    var window = Window.GetWindow(owner); if (window is null) return;
-                    if (!owner.fullScreen) { owner.previousWindowState = window.WindowState; window.WindowStyle = WindowStyle.None; window.WindowState = WindowState.Maximized; }
-                    else { window.WindowStyle = WindowStyle.SingleBorderWindow; window.WindowState = owner.previousWindowState; }
-                    owner.fullScreen = !owner.fullScreen;
-                }));
-            }
-            else if (ctrl && (e.Key == System.Windows.Input.Key.K || e.Key == System.Windows.Input.Key.J || (remote && e.Key == System.Windows.Input.Key.W)))
-            {
-                e.Handled = true; string script = e.Key == System.Windows.Input.Key.K ? "window.station.focusSearch()" :
-                    e.Key == System.Windows.Input.Key.J ? "window.station.openAsk()" : "window.station.closeCurrent()";
-                Dispatcher.BeginInvoke(new Action(async () => { if (!owner.disposed) await owner.Browser.ExecuteScriptAsync(script); }));
-            }
+            if (owner.HandleShortcut(e.Key, Keyboard.Modifiers, remote)) e.Handled = true;
         };
+    }
+
+    // Decide synchronously so WebView2 won't also deliver the key to the document.
+    // Defer focus and script changes until the accelerator callback has returned.
+    internal bool HandleShortcut(Key key, ModifierKeys modifiers, bool remote)
+    {
+        if (key == Key.F11)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (Window.GetWindow(this) is MainWindow window) window.ToggleFullscreen();
+            }));
+            return true;
+        }
+        string? script = (key, modifiers) switch
+        {
+            (Key.Tab, ModifierKeys.Control) => "window.station.cycleTabs(1)",
+            (Key.Tab, ModifierKeys.Control | ModifierKeys.Shift) => "window.station.cycleTabs(-1)",
+            (Key.T, ModifierKeys.Control) => "window.station.openTerminal()",
+            (Key.K, ModifierKeys.Control) => "window.station.focusSearch()",
+            (Key.J, ModifierKeys.Control) => "window.station.openAsk()",
+            (Key.W, ModifierKeys.Control) when remote => "window.station.closeCurrent()",
+            _ => null
+        };
+        if (script is null) return false;
+        Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            if (disposed || !ready.Task.IsCompletedSuccessfully) return;
+            if (remote) Browser.Focus();
+            await Browser.ExecuteScriptAsync(script);
+        }));
+        return true;
     }
     private void Send(object message)
     {

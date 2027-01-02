@@ -116,7 +116,18 @@ Station and the desktop host use the supplied `Assets/Parallax.ico` for their ex
 
 Project expansion now fetches tasks independently of the selected details tab or organization. Restored open folders also load their data. Failed loads show an inline error and Retry rather than an instruction to open the project. Older Slipstream deployments without the project-details endpoint use their authorized project/workstream APIs to expose existing tasks read-only. This compatibility path does not invent subtask links or enable task creation; those operations still require the deployed hierarchy API. The native bridge exposes a separate authorized read operation for tree expansion, while mutations retain active-organization checks.
 
-## Moving and closing tabs
+## Title bar and terminal tabs
+
+The workspace tabs share the Windows title bar. Drag the empty space to move the window, double-click it to maximize or restore, or right-click it for the system menu.
+
+| Shortcut or control | Action |
+| --- | --- |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycle forward or backward through the visible workspace tabs, wrapping at either end. This also works from terminal input and embedded apps. |
+| Title-bar **+**, `Ctrl+T`, **Terminal** in the sidebar, or `/terminal` | Open a separate terminal tab. It uses the selected shell when opened from a terminal and defaults to WSL elsewhere. |
+| **New terminal** or `Ctrl+Shift+T` inside a terminal tab | Add a session to the current tab. |
+| `Ctrl+Shift+W` inside a terminal tab | Close the selected session. |
+
+Each terminal tab owns its own sessions. Closing or moving one tab leaves the other tabs and their processes running. When the tabs overflow, use the mouse wheel over the title-bar tabs to scroll.
 
 Drag a tab out of the tab strip to open it in its own Station window, or use its move-to-window button. Terminal processes, screen history and working directories move with their tab. Browser tabs move their actual WebView, retaining page state. The destination owns moved resources, so closing the original window does not dispose them. Middle-click closes a tab and cleans up its owned resources; Home remains available.
 
@@ -165,6 +176,10 @@ WebView2's built-in link status bar is disabled in the packaged shell and embedd
 
 ## Infrastructure and tab identity
 
-Infrastructure replaces the Machine navigation item and contains local hardware telemetry, terminal access, and the existing Nebula and Nucleus management surfaces. Nebula and Nucleus are infrastructure capabilities and are excluded from the main app shortcuts and shared app switcher. Remote inventory remains managed in those services; Station does not invent or aggregate resource status here. The native `machine` telemetry contract and `/machine` command alias remain compatible; `/infrastructure` opens the same view.
+Open **Infrastructure** with `/infrastructure` or `/machine`. **Local Nebula fabrics** checks the default WSL distribution on open and on **Refresh**. Expand a node to see its fabric ID and device fingerprint. **Join Nebula** pairs the default Nucleus profile. Managed Meld services have separate, read-only entries and need no new invitation.
+
+Station reads literal `NUCLEUS_HOME` declarations from user systemd units for Meld gateways and Nucleus workers that require or want Meld runtimes. It uses the bundled Nucleus `identity` command to validate each profile. The badge reports local service state, which can differ from cluster connectivity. **Meld Operations** opens the administrator view of connected workers and jobs. Run `node --test tests/nebula-inventory.test.mjs` in Linux or WSL for isolated discovery checks.
+
+Local hardware, terminal access and the Nebula and Nucleus management links are also available here. Remote inventory remains in the respective services. The native `machine` telemetry contract stays compatible.
 
 Browser tabs receive real favicon changes from WebView2. The native host obtains the browser-cached favicon as PNG, bounds it to 64 KiB, and sends an image data URI to the shell. It does not forward a remote favicon URL or device credentials into the shell. Stale results are discarded after navigation or tab close; updates follow the tab’s native owner when it moves to another window. Approved product artwork is the fallback for integrated apps; local tools retain their own icons. Active tabs scroll into view as their title changes.

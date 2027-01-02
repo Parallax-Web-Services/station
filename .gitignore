@@ -22,3 +22,6 @@ gateway-config.json
 
 pairing.json
 desktop-view-connection.json
+
+# Optional internal classifier assets
+/windows/Assets/Shell/parallax-router/
