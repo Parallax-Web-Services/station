@@ -6,10 +6,8 @@ import './remote-desktop.css';
 
 export { WindowIcon as RemoteDesktopIcon };
 
-export default function RemoteDesktop({ visible, workspace, viewComputers }) {
+export default function RemoteDesktop({ visible, workspace, viewComputers, openShuttles }) {
   const [busy, setBusy] = useState('');
-  const [devices, setDevices] = useState(null);
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const [picker, setPicker] = useState(false);
@@ -27,27 +25,13 @@ export default function RemoteDesktop({ visible, workspace, viewComputers }) {
     return () => { active = false; };
   }, [workspace,visible]);
 
-  async function open(action, id) {
+  async function open(action) {
     if (busy) return;
     setBusy(action);
     setError('');
-    setMessage('');
-    if (action === 'phones') setDevices(null);
     try {
-      if (action === 'access' || action === 'support') {
-        await call('desktop.' + action, { workspace, client, external, picker });
-        return;
-      }
-      const result = await call('desktop.' + action, id ? { workspace, id } : { workspace });
-      if (action === 'phones') {
-        setDevices(result.devices);
-        if (!result.devices.length) setMessage('No authorized phone found. Unlock your phone and check its USB or wireless debugging connection.');
-      } else if (action === 'phone') {
-        setDevices(null);
-        setMessage(result.opened ? 'Close the scrcpy window to disconnect.' : 'Connection cancelled.');
-      }
+      await call('desktop.' + action, { workspace, client, external, picker });
     } catch (failure) {
-      if (action === 'phone') setDevices(null);
       setError(failure.message || 'Could not open this connection.');
     } finally {
       setBusy('');
@@ -94,20 +78,12 @@ export default function RemoteDesktop({ visible, workspace, viewComputers }) {
       </section>
       <section>
         <DevicePhoneMobileIcon aria-hidden="true" />
-        <div><h2>Shuttle on Android</h2>
-          <p>Authorize USB or wireless debugging on your phone. Station opens Shuttle in scrcpy, with control of the whole phone.</p>
+        <div><h2>Shuttles</h2>
+          <p>Review your mobile sign-ins or control an authorized Android phone over USB or Wi-Fi.</p>
         </div>
-        <button className="station-button quiet" disabled={!!busy} onClick={() => open('phones')}>{busy === 'phones' ? 'Looking for phones…' : 'Find phone'}</button>
-        {!!devices?.length && <ul aria-label="Authorized Android devices">
-          {devices.map(device => <li key={device.id}>
-            <span>{device.name} <small>{device.connection}</small></span>
-            <button className="station-button" disabled={!!busy} aria-label={'Control ' + device.name + ' over ' + device.connection}
-              onClick={() => open('phone', device.id)}>Control phone</button>
-          </li>)}
-        </ul>}
+        <button className="station-button quiet" disabled={!!busy} onClick={openShuttles}>Open Shuttles</button>
       </section>
     </div>
-    {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }

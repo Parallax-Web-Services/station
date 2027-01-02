@@ -16,6 +16,7 @@ public sealed class SlipstreamClient : IDisposable
     private readonly HttpClient http;
     private string? token;
     private readonly HttpMessageHandler? testHandler;
+    internal bool UsesTestHandler => testHandler != null;
     internal SlipstreamClient CloneForWindow() { var clone = new SlipstreamClient(Origin.GetLeftPart(UriPartial.Authority),testHandler); clone.token = token; return clone; }
     public Uri Origin { get; }
     public SlipstreamClient(string origin, HttpMessageHandler? handler = null)

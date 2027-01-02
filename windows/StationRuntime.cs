@@ -55,6 +55,36 @@ public sealed class StationRuntime : IDisposable
         return Api.WriteAsync("station/computers" + path, Workspace, body);
     }
 
+    internal async Task<object> ShuttleSessions()
+    {
+        var session = Api;
+        var account = accountUserId;
+        string context = ContextKey;
+        var origin = isolated ? "https://station-contract.invalid" : "https://slipstream.codes";
+        if (account is null || isolated != session.UsesTestHandler || session.Origin.GetLeftPart(UriPartial.Authority) != origin)
+            throw new ServiceAccessException("Connect your Parallax account to review Shuttle sign-ins.");
+
+        // An account-wide, fixed read. Never send the selected team's header or
+        // return the raw API payload (which may gain private fields in future).
+        var result = await session.ReadAsync("station/shuttles");
+        if (disposed || !ReferenceEquals(client, session) || account != accountUserId || ContextKey != context)
+            throw new InvalidOperationException("Your account changed. Open Shuttles again.");
+        if (!result.TryGetProperty("shuttles", out var entries) || entries.ValueKind != JsonValueKind.Array)
+            throw new InvalidOperationException("Could not read Shuttle sign-ins.");
+
+        var shuttles = new List<object>();
+        foreach (var entry in entries.EnumerateArray())
+        {
+            var platform = entry.GetProperty("platform").GetString();
+            if (platform is not ("android" or "ios")) continue;
+            var signedInAt = entry.GetProperty("signed_in_at").GetDateTimeOffset();
+            var used = entry.GetProperty("last_used_at");
+            DateTimeOffset? lastUsedAt = used.ValueKind == JsonValueKind.Null ? null : used.GetDateTimeOffset();
+            shuttles.Add(new { platform, signedInAt, lastUsedAt });
+        }
+        return new { shuttles };
+    }
+
     internal async Task<string> SharedSessionTicket(string challenge)
     {
         var response = await Api.WriteAsync("station/session",Workspace ?? throw new InvalidOperationException("Connect Station first."),new { challenge });

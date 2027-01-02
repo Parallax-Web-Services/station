@@ -94,7 +94,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). This is s
 
 ## Remote desktop
 
-Open **Remote desktop** to view a linked computer or enable primary screen sharing on Windows. Shuttle and the computers page can request viewing or control. Windows requires approval. You can grant a signed-in device permission to reconnect during the current sharing period. Google Remote Desktop, one-time support and control of authorized Android phones running Shuttle are separate options. See [setup and disconnect instructions](docs/REMOTE-DESKTOP.md).
+Open **Remote desktop** to view a linked computer or enable primary screen sharing on Windows. Shuttle and the computers page can request viewing or control. Windows requires approval. You can grant a signed-in device permission to reconnect during the current sharing period. Google Remote Desktop and one-time support remain under **Other connections**. See [setup and disconnect instructions](docs/REMOTE-DESKTOP.md).
+
+Open **Shuttles** in the sidebar or type `/shuttles` to review Android and iOS sign-ins for your Parallax account. **Find phone** is a separate, manual action for locally authorized Android phones. See [Shuttles in Station](docs/REMOTE-DESKTOP.md#shuttles-in-station).
 
 ## Optional desktop viewing prototype
 

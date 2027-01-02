@@ -35,7 +35,7 @@ export default function ShareComputer({workspace}) {
     <SignalIcon aria-hidden="true"/>
     <div><h2>{enabled?'Sharing enabled':'Share this PC'}</h2>
       <p>{enabled?'Keep this tab open. Locking Windows or stopping sharing clears trusted devices.':busy?'Confirm in Windows to make this PC available.':
-        'Open Computers in Shuttle or another Station window. You approve each device on this PC.'}</p>
+        'Open Stations in Shuttle or View computers in another Station window. You approve each device on this PC.'}</p>
       {error && <p role="alert">{error}</p>}
     </div>
     {enabled||busy?<button className="station-button" onClick={()=>host.current.disable()}>{busy?'Cancel':'Stop sharing'}</button>:

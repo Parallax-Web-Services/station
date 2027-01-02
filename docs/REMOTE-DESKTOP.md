@@ -4,7 +4,7 @@
 
 1. Sign in to the same Parallax account on both devices. Older connections may need to reconnect once to enable shared sign-in.
 2. On Windows, open **Remote desktop → Enable sharing**. Confirm availability locally and keep the tab open. The floating Station window always offers **Stop sharing**.
-3. In Shuttle open **Computers**. In Station use **Remote desktop → View computers**. Select the online PC and request viewing or keyboard and mouse control.
+3. In Shuttle, open **Stations**, select your PC and tap **Connect**. In Station use **Remote desktop → View computers**. Select the online PC and request viewing or keyboard and mouse control.
 4. Review the request on the PC. Only approve your own request. Choose **Allow once** or explicitly trust the signed-in device for this level of access during this sharing period. Browser requests always require approval. Viewing permission cannot be upgraded to control without approval.
 5. **Disconnect** ends this session. **Revoke trust** also forgets trusted devices. **Stop sharing**, locking Windows, closing the tab or changing workspaces ends sharing and clears trust. A disconnected PC may appear online for up to 24 seconds.
 
@@ -52,13 +52,19 @@ A [separate development package](remote-desktop-preview.png) can test the same i
 With a browser packaged, `-SmokeTest` runs that executable against a local marker page in a disposable profile and checks the rendered pixels. It also checks both fixed Remote Desktop URLs, the external choice, workspace scope and profile separation with intercepted launches. A real account, second host and authorized interactive session are separate acceptance checks.
 
 
+## Shuttles in Station
+
+Open **Shuttles** from the sidebar, the Remote desktop page or the `/shuttles` command. **Account sign-ins** shows the platform and local time of the last activity or initial sign-in for each current Shuttle session on your Parallax account. Choose **Refresh** to update the list. A phone can have several sessions, and a sign-in alone says nothing about whether it is online or available for control.
+
+Signing out in Shuttle revokes the corresponding session when the account service is reachable. Station reads sign-in history separately from local Android access. Viewing the list never starts discovery or mirroring.
+
 ## Control Shuttle on Android from Station
 
 Google supports phones as clients. Station uses [scrcpy](https://github.com/Genymobile/scrcpy) for the other direction. This requires a local, authorized Android connection. It gives the computer control of the entire phone. iPhone and iPad control is unavailable.
 
 1. Install Shuttle on the phone. On Windows, install the 64-bit WinGet package for the current user with `winget install --exact --id Genymobile.scrcpy`. Station looks for version 4.1 or later.
 2. Use a trusted computer with an [authorized USB or paired wireless debugging connection](https://developer.android.com/tools/adb#Enabling). Unlock the phone. For Wi-Fi, the phone must already be connected to the local Android Debug Bridge (ADB) server. Station does not pair devices or open network ports for remote access.
-3. In Station, choose **Remote desktop → Find phone**. Check the phone name and connection, select **Control phone** and confirm the Windows prompt. If the selection expires or the phone changes, choose **Find phone** again.
+3. In Station, choose **Shuttles → Find phone**. Check the phone name and connection, select **Control phone** and confirm the Windows prompt. If the selection expires or the phone changes, choose **Find phone** again.
 4. Use Shuttle in the scrcpy window. Audio and automatic clipboard sync are disabled. Close that window to stop mirroring. To remove the computer's debugging access, revoke its authorization on Android.
 
 Opening the tab never scans for phones. After discovery the shell gets display names, connection types and single-use choices that expire after one minute. The Windows host verifies the workspace, Shuttle installation and device connection before launching scrcpy. The phone's serial stays in the native tools.

@@ -289,12 +289,33 @@ internal static class WebShellChecks
                 !launch.ArgumentList[0].EndsWith(Path.Combine("browser-profiles", host.Runtime.ContextKey)))
                 throw new InvalidOperationException("The Station tab did not use the fixed destination and active workspace.");
         }
-        await Click(".tab-pane.active .remote-desktop button", "Find phone");
-        await Wait("!!document.querySelector('.tab-pane.active .remote-desktop li button')", "The isolated Android fixture was missing.");
-        await RejectRemote("desktop.phone", new { workspace = host.Runtime.ContextKey, id = "fixture-device" }, "selection expired");
         await Capture("shell-remote-desktop");
-        await Click(".tab-pane.active .remote-desktop li button", "Control phone");
-        await Wait("document.querySelector('.tab-pane.active .remote-desktop [role=status]')?.textContent==='Connection cancelled.'", "Device cancellation was not reflected in Station.");
+        await Click(".tab-pane.active .remote-desktop button", "Open Shuttles");
+        await Wait("document.querySelector('.sidebar-tools button[aria-current=page]')?.textContent==='Shuttles' && !!document.querySelector('.tab-pane.active .shuttles-page') && !document.querySelector('.shuttle-android li button')", "Shuttles did not open independently.");
+        await RejectRemote("desktop.shuttles", new { workspace = "other-workspace" }, "workspace changed");
+        if (contractFixture)
+        {
+            var records = (await Rpc("desktop.shuttles", new { workspace = host.Runtime.ContextKey })).GetProperty("shuttles");
+            if (records.GetArrayLength() != 2 || records[0].EnumerateObject().Count() != 3 ||
+                records[0].GetProperty("platform").GetString() != "android" || records[1].GetProperty("lastUsedAt").ValueKind != JsonValueKind.Null ||
+                records.GetRawText().Contains("private-fixture"))
+                throw new InvalidOperationException("Station returned unexpected Shuttle account data.");
+            await Wait("document.querySelectorAll('.shuttle-signins time').length===2 && document.querySelector('.shuttle-signins').textContent.includes('Shuttle for iOS') && !document.querySelector('.shuttle-signins li button')", "Read-only Shuttle sign-ins did not render.");
+        }
+        else await Wait("document.querySelector('.shuttle-signins button')?.textContent==='Sign in'", "Signed-out Shuttles did not offer sign-in.");
+        await Click(".shuttle-android button", "Find phone");
+        await Wait("!!document.querySelector('.shuttle-android li button')", "The isolated Android fixture was missing.");
+        await RejectRemote("desktop.phone", new { workspace = host.Runtime.ContextKey, id = "fixture-device" }, "selection expired");
+        await Capture("shell-shuttles");
+        await Click(".shuttle-android li button", "Control phone");
+        await Wait("document.querySelector('.shuttle-android [role=status]')?.textContent==='Connection cancelled.' && !document.querySelector('.shuttle-android li button')", "Device cancellation did not clear the selection.");
+        await Click(".shuttle-android button", "Find phone");
+        await Wait("!!document.querySelector('.shuttle-android li button')", "Discovery did not recover after cancellation.");
+        await Click(".sidebar-tools button", "Remote desktop");
+        await Wait("!document.querySelector('.shuttles-page')", "An inactive Shuttles tab retained device choices.");
+        await Click(".sidebar-tools button", "Shuttles");
+        await Wait("!!document.querySelector('.tab-pane.active .shuttles-page') && document.querySelectorAll('.tab-pane[aria-label=Shuttles]').length===1 && !document.querySelector('.shuttle-android li button')", "The sidebar did not reopen a fresh Shuttles tab.");
+        await Script("window.station.closeCurrent()");
         host.TestBrowserClient = StationBrowser.Preview;
         await RejectRemote("desktop.access", new { workspace = host.Runtime.ContextKey, client = StationBrowser.Parallax }, "browser changed");
         await Click(".primary-nav button","HomeCtrl K");
@@ -540,7 +561,7 @@ internal static class WebShellChecks
         // Preserve the existing independent-process journal acceptance gate.
         var identity = new WorkspaceIdentity("https://station-contract.invalid",41,11,"Test organization A"); var store = new WorkspaceStore(Path.Combine(output,"context-contract"));
         store.State.SelectedWorkspace = identity.Key; var visit = store.Visit(new(identity,"slipstream","workstream",73),"Persistence test workstream"); visit.Pinned = true; visit.SeenEvent = 108; store.Save();
-        File.WriteAllText(Path.Combine(output,"acceptance.json"),JsonSerializer.Serialize(new { kind = "react-station-native-host", nativeWindows = true, webShell = true, runtime = Environment.Version.ToString(), checks = new { helmFrame = true, coreGrid = true, homeApps = true, integrationsPage = true, windowsWebLinks = true, isolatedWebProfiles = true, persistentTabs = true, nativePty = true, wslDefault = true, wslToggleAndWindowsProfile = true, powerShellNativeProfile = true, powerShellProcessAndStateSurvivePopout = true, ubuntuProfileArtworkAndTheme = true, commandExecution = true, secretNoEcho = true, ctrlC = true, resize = true, independentSessions = true, workingDirectory = true, cleanup = true, nativeTelemetry = true, remoteBridgeIsolation = true, popupSurfaces = true, terminalPopoutPreservesProcessAndScreen = true, middleClickClosesTab = true, browserPopoutPreservesPageAndIsolation = true, projectAndWorkstreamContract = contractFixture, expandProjectLoadsTasks = contractFixture, legacyProjectTaskRead = contractFixture, startupTlsRecovery = contractFixture, sharedSignInRequiresAdvertisedCapability = true, canceledAppInitializationRecovery = true, overlappingAppNavigationRecovery = true, appPixelsCompositedAboveShell = true, visibleTabScreenshot = true, hiddenTabCaptureRejected = true, sharedHeaderAppSwitcher = true, appSwitcherRestoresBrowser = true, browserSurfacesPixelAligned = true, perMonitorPixelDensity = true, noBrowserLinkStatusFooter = true, pageFaviconsOnTabs = true, infrastructureServiceGrouping = true, loginsOpenInDefaultBrowser = true, browserPreference = true, browserActivationAndPkce = true, slipstreamUsesExistingConnection = contractFixture, nexusOptIn = contractFixture, unravelAppEntry = true, noStandaloneFiles = true } },new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(output,"acceptance.json"),JsonSerializer.Serialize(new { kind = "react-station-native-host", nativeWindows = true, webShell = true, runtime = Environment.Version.ToString(), checks = new { helmFrame = true, coreGrid = true, homeApps = true, integrationsPage = true, windowsWebLinks = true, isolatedWebProfiles = true, persistentTabs = true, nativePty = true, wslDefault = true, wslToggleAndWindowsProfile = true, powerShellNativeProfile = true, powerShellProcessAndStateSurvivePopout = true, ubuntuProfileArtworkAndTheme = true, commandExecution = true, secretNoEcho = true, ctrlC = true, resize = true, independentSessions = true, workingDirectory = true, cleanup = true, nativeTelemetry = true, shuttlesPage = true, shuttleSignIns = contractFixture, remoteBridgeIsolation = true, popupSurfaces = true, terminalPopoutPreservesProcessAndScreen = true, middleClickClosesTab = true, browserPopoutPreservesPageAndIsolation = true, projectAndWorkstreamContract = contractFixture, expandProjectLoadsTasks = contractFixture, legacyProjectTaskRead = contractFixture, startupTlsRecovery = contractFixture, sharedSignInRequiresAdvertisedCapability = true, canceledAppInitializationRecovery = true, overlappingAppNavigationRecovery = true, appPixelsCompositedAboveShell = true, visibleTabScreenshot = true, hiddenTabCaptureRejected = true, sharedHeaderAppSwitcher = true, appSwitcherRestoresBrowser = true, browserSurfacesPixelAligned = true, perMonitorPixelDensity = true, noBrowserLinkStatusFooter = true, pageFaviconsOnTabs = true, infrastructureServiceGrouping = true, loginsOpenInDefaultBrowser = true, browserPreference = true, browserActivationAndPkce = true, slipstreamUsesExistingConnection = contractFixture, nexusOptIn = contractFixture, unravelAppEntry = true, noStandaloneFiles = true } },new JsonSerializerOptions { WriteIndented = true }));
         File.WriteAllText(Path.Combine(output,"terminal-powershell.json"),JsonSerializer.Serialize(new { profile = powerShellName, processId = powerShellProcess, sessionId = powerShellSession, nativeProcess = powerShellName == "PowerShell 7" ? "pwsh" : "powershell", history = "SaveNothing", processAndVariablePreservedAfterPopout = true, closedWithTab = true },new JsonSerializerOptions { WriteIndented = true }));
         string failure = Path.Combine(output,"failure.txt"); if (File.Exists(failure)) { Directory.CreateDirectory(Path.Combine(output,"history")); File.Move(failure,Path.Combine(output,"history","failure-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".txt"),true); }
     }
@@ -564,6 +585,18 @@ internal static class WebShellChecks
             using var parsed = JsonDocument.Parse(project); var record = parsed.RootElement.GetProperty("project");
             if(path=="/api/v1/me" && Interlocked.Increment(ref meCalls)<=startupFailures) throw new HttpRequestException(HttpRequestError.SecureConnectionError,"Synthetic SSL startup failure.",new System.Security.Authentication.AuthenticationException("Synthetic TLS handshake unavailable."));
             if (path == "/api/v1/me") response = JsonSerializer.Serialize(new { user = new { id = userId,name = "Station contract fixture",initials = "ST" }, teams = new[] { new { id = teamId,name = "Hierarchy contract fixture",personal_team = false } } });
+            else if (path == "/api/v1/station/shuttles")
+            {
+                if (request.Method != HttpMethod.Get || request.Headers.Contains("X-Slipstream-Team") || request.Headers.Authorization?.Scheme != "Bearer")
+                    throw new InvalidOperationException("Shuttle sign-ins must use an authenticated, account-wide read.");
+                response = """
+                    {"shuttles":[
+                        {"platform":"android","last_used_at":"2027-01-02T15:25:00.000000Z","signed_in_at":"2027-01-01T10:00:00Z","id":"private-fixture"},
+                        {"platform":"ios","last_used_at":null,"signed_in_at":"2027-01-01T16:05:00Z"},
+                        {"platform":"unknown","id":"private-fixture"}
+                    ]}
+                    """;
+            }
             else if (path == "/api/v1/projects?navigation=1") response = JsonSerializer.Serialize(new { projects = new[] { record } });
             else if (path == "/api/v1/projects" && legacyProject)
             {

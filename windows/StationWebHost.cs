@@ -197,7 +197,7 @@ public sealed partial class StationWebHost : Grid, IDisposable
     {
         var tab = p.GetProperty("tab");
         string type = tab.GetProperty("type").GetString()!;
-        if (type == "home" || !new[] { "integrations","connect","project","workstream","terminal","remote","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
+        if (type == "home" || !new[] { "integrations","connect","project","workstream","terminal","remote","shuttles","machine","settings","browser","slipstream" }.Contains(type)) throw new InvalidOperationException("This tab cannot be moved.");
         string workspace = tab.GetProperty("workspace").GetString()!;
         if (workspace != Runtime.ContextKey) throw new InvalidOperationException("Select the tab's organization before moving it.");
         var source = Window.GetWindow(this)!;
@@ -307,6 +307,8 @@ public sealed partial class StationWebHost : Grid, IDisposable
                 }
                 else await OpenExternal(StationBrowser.Destination(method));
                 return new { client, external };
+            case "desktop.shuttles":
+                return await Runtime.ShuttleSessions();
             case "desktop.phones":
                 return await androidRemote.DiscoverAsync();
             case "desktop.phone":

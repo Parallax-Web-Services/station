@@ -1,0 +1,33 @@
+.sidebar-tools > button.sidebar-shuttles[aria-current=page] svg,
+.shuttles-page .eyebrow, .shuttles-page .station-button.quiet svg { color: #ff8b19; }
+.shuttles-page .station-button { background: #ff8b19; border-color: #ff8b19; color: #09050f; }
+.shuttles-page .station-button:hover { background: #ffa03f; border-color: #ffa03f; }
+.shuttles-page .station-button.quiet { background: transparent; color: #ededed; border-color: #565656; }
+.shuttles-page .station-button.quiet:hover { color: white; border-color: #ff8b19; }
+.shuttles-page > section { max-width: 920px; }
+.shuttles-page .section-heading { min-height: 36px; }
+.shuttles-page .surface { padding: 0 22px; }
+.shuttles-page .surface p, .shuttles-page ol, .shuttles-page li span {
+  margin: 0; font-size: 13px; line-height: 1.6; color: #c3c3c3;
+}
+.shuttles-page .surface > p { padding: 16px 0; }
+.shuttles-page .surface > [role=alert] { color: #ff8b19; }
+.shuttles-page .surface + p { margin-top: 8px; color: #adadad; font-size: 12px; }
+.shuttles-page ul { margin: 0; padding: 0; list-style: none; }
+.shuttles-page .shuttle-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 18px 0;
+}
+.shuttles-page .shuttle-row > p { flex: 1 1 320px; max-width: 70ch; }
+.shuttles-page .shuttle-row > button, .shuttle-signins li span { margin-left: auto; }
+.shuttles-page .shuttle-row > svg { width: 21px; height: 21px; color: #ff8b19; }
+.shuttles-page .shuttle-row > strong { font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
+.shuttles-page .shuttle-row + .shuttle-row,
+.shuttles-page .shuttle-row + ul,
+.shuttles-page .shuttle-row + p,
+.shuttles-page details { border-top: 1px solid var(--station-line); }
+.shuttles-page details { font-size: 13px; }
+.shuttles-page summary { cursor: pointer; padding: 16px 0; color: #e5e5e5; }
+.shuttles-page ol { list-style: decimal; padding-left: 18px; }
+.shuttles-page details p { margin: 12px 0 18px; }
+.shuttles-page :focus-visible { outline: 2px solid #ff8b19; outline-offset: 3px; }
+.shuttles-page button:disabled { opacity: .6; cursor: wait; }

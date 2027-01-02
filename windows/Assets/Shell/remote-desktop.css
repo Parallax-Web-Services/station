@@ -25,24 +25,9 @@
 .remote-desktop > [role=alert] { color: #ffbcad; }
 .remote-connections button:focus-visible { outline: 2px solid #e2ccff; outline-offset: 3px; }
 .remote-connections button:disabled { opacity: .65; cursor: wait; }
-.remote-connections ul { grid-column: 2 / -1; list-style: none; padding: 0; margin: 0; }
-.remote-connections li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px;
-  background: #110e19;
-  border-radius: 9px;
-  overflow-wrap: anywhere;
-}
-.remote-connections li + li { margin-top: 8px; }
-.remote-connections small { color: #c2acce; margin-left: 8px; }
 @container (max-width: 640px) {
   .remote-connections section { grid-template-columns: 24px minmax(0,1fr); align-items: start; gap: 12px; }
   .remote-connections section > button { grid-column: 2; justify-self: start; white-space: normal; }
-  .remote-connections ul { grid-column: 1 / -1; }
 }
 
 .remote-browser{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;max-width:980px;margin-bottom:20px;padding:18px 24px;background:#251933;border:1px solid #483059;border-radius:14px}
